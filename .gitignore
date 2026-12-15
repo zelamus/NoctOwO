@@ -1,0 +1,43 @@
+# ── Secrets — never commit ──────────────────────────────────────────────
+.env
+.env.*
+!.env.example
+deploy.py
+config/tokens.txt
+config/settings.json
+config/*.local.json
+config.json
+
+# ── Python ──────────────────────────────────────────────────────────────
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+pytest-of-*/
+*.egg-info/
+
+# ── Tool artifacts ──────────────────────────────────────────────────────
+.codegraph/
+.omo/
+graphify-out/
+.preview/
+
+# ── Runtime data (created while the bot runs) ───────────────────────────
+boss_state.json
+giveaway_db.json
+reroll_state.json
+unknownquests.txt
+accounts.json
+schedule.json
+economy_state.json
+autoenhance_state.json
+captcha_pending_*.json
+*.db
+
+# ── Model weights (12 MB, copied from the owo-dusk archive) ─────────────
+models/*.onnx
+
+# ── OS junk ─────────────────────────────────────────────────────────────
+Thumbs.db
+.DS_Store

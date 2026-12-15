@@ -1,0 +1,5 @@
+{
+  "tokens_file": "config/tokens.txt",
+  "settings_file": "config/settings.json",
+  "schema_version": 1
+}
