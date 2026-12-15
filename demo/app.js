@@ -81,7 +81,7 @@
     sel: 'all', evFilter: 'all', analytics: 'all', analyticsHours: '24',
     schedAcct: 'zelamus', schedUndo: [], captchaPending: true, captchaTried: 0,
     captchaPeriod: '7d', welcomeStep: 1, welcomeTimer: null,
-    gambling: { bets: 128, wins: 61, losses: 58, pushes: 9, net: 184500, dayNet: 42300, sessionNet: 184500, best: 6, worst: -4, streak: 2, nextBet: 10000, stop: 'clear' },
+    gambling: { bets: 42, wins: 19, losses: 21, pushes: 2, net: 3400, dayNet: 3400, sessionNet: 3400, best: 4, worst: -3, streak: 1, nextBet: 100, stop: 'clear' },
     giveawayChecked: false, cfgSection: 'General', cfgDirty: false,
     logsAuto: true, lastTick: Date.now()
   };
@@ -182,10 +182,10 @@
     var fastest = A.slice().sort(function (x, y) { return y.cashPerHour - x.cashPerHour; })[0];
     var stocked = A.slice().sort(function (x, y) { return (y.lootboxes + y.crates) - (x.lootboxes + x.crates); })[0];
     var rows = A.map(function (a) {
-      var gems = a.requiredGems.map(function (g) {
-        var on = a.activeGems.indexOf(g) >= 0;
-        return '<span class="badge ' + (on ? 'ok' : 'err') + '">' + g + '</span>';
-      }).join(' ');
+      var onCount = a.requiredGems.filter(function (g) { return a.activeGems.indexOf(g) >= 0; }).length;
+      var missing = a.requiredGems.filter(function (g) { return a.activeGems.indexOf(g) < 0; });
+      var gems = '<span class="muted small">gem ' + a.requiredGems.join(', ') + ' · ' + onCount + '/' + a.requiredGems.length + ' on</span>' +
+        (missing.length ? ' <span class="badge err">missing gem ' + missing.join(', ') + '</span>' : '') + (a.starActive ? ' <span class="badge accent">star</span>' : '');
       return '<tr><td><div style="display:flex;gap:8px;align-items:center">' + kitty(a, 'sm') + '<span><strong>' + esc(a.discord_name) + '</strong><br><span class="acct-sub">' + esc(a.name) + '</span></span></div></td>' +
         '<td>' + stateBadge(a) + '</td><td>' + num(a.cash) + '</td><td>' + num(a.cycles) + '</td><td>' + num(a.cashPerHour) + '</td>' +
         '<td>' + a.lootboxes + '</td><td>' + a.crates + '</td><td>' + a.questsDone + ' done</td><td>' + gems + (a.starActive ? ' <span class="badge accent">star</span>' : '') + '</td><td>' + a.estHunts + '</td></tr>';
@@ -219,12 +219,17 @@
       '</div></div>';
   }
 
+  var GEM_NAMES = { 1: 'gem 1 · hunt yield', 3: 'gem 3 · Lucky', 4: 'gem 4 · Empowering' };
   function gemStrip(a) {
     var req = a.requiredGems.map(function (g) {
       var on = a.activeGems.indexOf(g) >= 0;
-      return '<span class="gem-slot ' + (on ? 'on' : 'miss') + '" title="required gem ' + g + '">' + g + '</span>';
-    }).join('');
-    return '<div class="gem-strip">' + req + '<span class="gem-slot ' + (a.starActive ? 'on' : '') + '" title="star gem">★</span></div>';
+      return '<span class="badge ' + (on ? 'ok' : 'err') + '" title="' + (GEM_NAMES[g] || ('gem ' + g)) + '">' + (GEM_NAMES[g] || ('gem ' + g)) + '</span>';
+    }).join(' ');
+    var onCount = a.requiredGems.filter(function (g) { return a.activeGems.indexOf(g) >= 0; }).length;
+    var missing = a.requiredGems.filter(function (g) { return a.activeGems.indexOf(g) < 0; });
+    return '<div class="gem-strip">' + req + '<span class="badge ' + (a.starActive ? 'accent' : '') + '" title="star gem">star</span></div>' +
+      '<p class="hint mt">gem ' + a.requiredGems.join(', ') + ' · ' + onCount + '/' + a.requiredGems.length + ' on' +
+      (missing.length ? ' · missing gem ' + missing.join(', ') : '') + '. Gem 1 drains per hunt. Gem 3 (Lucky) drains per animal caught. Gem 4 (Empowering) drains per animal doubled.</p>';
   }
 
   function overviewOne(a) {
@@ -234,13 +239,20 @@
       '<div class="small mt mb">Kind: letterword · Letters: 5 · Answers tried: ' + (a.captcha.tried + S.captchaTried) + ' · Detected: ' + ago(Date.now() - 11 * 60000) + '</div>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap"><input id="ov-cap-input" style="max-width:220px" placeholder="enter answer… (demo hint: meow)"><button class="btn btn-primary" id="ov-cap-send">Send answer</button><button class="btn" id="ov-cap-resume">Resume</button></div>' +
       '<p class="hint mt">The real bot resumes only on OwO proof or an admin force. This demo accepts the answer “meow”.</p></div>' : '';
-    var inv = a.inventory.length ? a.inventory.map(function (it) {
-      return '<div class="inv-cell"><i data-lucide="' + it.icon + '"></i><div class="n">' + num(it.qty) + '</div><div class="t">' + esc(it.label) + '</div></div>';
+    var gridItems = a.inventory.filter(function (it) { return it.name !== 'box' && it.name !== 'crate'; });
+    var inv = gridItems.length ? gridItems.map(function (it) {
+      var pic = it.img ? '<img class="item-pic" src="' + it.img + '" alt="' + esc(it.label) + ' item picture" loading="lazy">' : '<i data-lucide="' + it.icon + '"></i>';
+      return '<div class="inv-cell">' + pic + '<div class="n">' + num(it.qty) + '</div><div class="t">' + esc(it.label) + '</div></div>';
     }).join('') : '<p class="muted small">no items cached</p>';
+    var HUES = { orange: '#FB923C', red: '#FF6467', green: '#4ADE80', purple: '#A78BFA', blue: '#38BDF8', gray: '#9A9A9A' };
     var questRows = a.quests.map(function (q) {
-      var parts = q.progress.split('/'); var pct = Math.min(100, Math.round(parseInt(parts[0].replace(/[^0-9]/g, ''), 10) / parseInt(parts[1].replace(/[^0-9]/g, ''), 10) * 100) || 0);
-      return '<div class="mb"><div style="display:flex;justify-content:space-between"><span><b>' + esc(q.text) + '</b> <span class="badge">' + esc(q.kind) + '</span></span><span class="muted small">' + esc(q.progress) + '</span></div>' +
-        '<div class="progress mt"><div style="width:' + pct + '%"></div></div><div class="small muted mt">Reward ' + q.reward + ' cowoncy' + (q.done ? ' · ' + '<button class="btn btn-sm demo-act" data-what="quest claim">Claim</button>' : '') + '</div></div>';
+      var pct = q.target > 0 ? Math.min(100, Math.round(q.current / q.target * 100)) : (q.done ? 100 : 0);
+      var prog = q.done && q.target === 0 ? 'COMPLETED' : q.progress;
+      var pills = (q.rewards || []).map(function (r) {
+        return '<span class="reward-pill"><span class="hue-dot" style="background:' + (HUES[r.icon] || '#9A9A9A') + '"></span>' + num(r.amount) + ' ' + esc(r.icon) + '</span>';
+      }).join(' ');
+      return '<div class="mb"><div style="display:flex;justify-content:space-between;gap:10px"><span><b>' + esc(q.text) + '</b> <span class="badge">' + esc(q.kind) + '</span></span><span class="muted small">' + esc(prog) + '</span></div>' +
+        '<div class="progress mt"><div style="width:' + pct + '%"></div></div><div class="small muted mt">Completion rewards ' + pills + (q.done ? ' · ' + '<button class="btn btn-sm demo-act" data-what="claim quest button (quests:claim)">Claim</button>' : '') + '</div></div>';
     }).join('');
     var kinds = ['all', 'cash', 'zoo', 'autohunt', 'gem', 'flootbox', 'quest', 'boss', 'captcha', 'system'];
     var evs = a.events.filter(function (e) { return S.evFilter === 'all' || e.kind === S.evFilter; }).map(function (e) {
@@ -260,20 +272,22 @@
       '<div class="big-num">' + num(a.cash) + ' <span class="muted" style="font-size:.9rem">cowoncy</span></div>' + spark(a.history, a.color) +
       '<div class="small muted">min ' + compact(Math.min.apply(null, a.history.map(function (p) { return p.balance; }))) + ' · max ' + compact(Math.max.apply(null, a.history.map(function (p) { return p.balance; }))) + ' (demo)</div></div>' +
       '<div class="card"><div class="card-label"><i data-lucide="gauge"></i>engine</div><div class="card-sub">This account at a glance.</div>' +
-      kv('autohunt', a.autohuntRunning ? 'running' : 'idle') + kv('loop', a.captcha.detected ? 'captcha hold' : a.online ? 'running' : 'stopped') + kv('cycle', num(a.cycles)) + kv('boss tickets', a.bossTickets + ' / 3') + kv('HuntBot level', a.huntbotLevel) + kv('essence', num(a.essence)) + '</div>' +
-      '<div class="card"><div class="card-label"><i data-lucide="package"></i>inventory</div><div class="card-sub">Cached item counts.</div><div class="inv-grid">' + inv + '</div></div>' +
+      kv('autohunt', a.autohuntRunning ? 'running' : 'idle') + kv('loop', a.captcha.detected ? 'captcha hold' : a.online ? 'running' : 'stopped') + kv('cycle', num(a.cycles)) + kv('boss tickets', a.bossTickets + ' / 3') + kv('HuntBot level', a.huntbot.level) + kv('Animal Essence', num(a.huntbot.essence)) + kv('traits', Object.keys(a.huntbot.traits).length ? esc(Object.keys(a.huntbot.traits).map(function (k) { return k + ' ' + a.huntbot.traits[k]; }).join(' · ')) : '—') + '</div>' +
+      '<div class="card"><div class="card-label"><i data-lucide="package"></i>inventory</div><div class="card-sub">Cached item counts. Pictures are the real OwO item emoji images. Lootboxes and weapon crates show as counts.</div><div class="inv-grid">' + inv + '</div>' + kv('lootboxes (box)', num(a.lootboxes)) + kv('weapon crates (crate)', num(a.crates)) + '</div>' +
       '<div class="card"><div class="card-label"><i data-lucide="gem"></i>active gems / required gems</div><div class="card-sub">Green is active. Red is missing. Star is the event gem.</div>' + gemStrip(a) +
       '<p class="hint mt">Estimated hunts to fill missing slots: ' + a.estHunts + ' (demo estimate).</p></div>' +
       '<div class="card"><div class="card-head"><div><div class="card-label"><i data-lucide="scroll-text"></i>quests</div><div class="card-sub">' + a.questsDone + ' done this cycle</div></div><span class="badge">' + a.quests.length + ' loaded</span></div>' + questRows + '</div>' +
-      '<div class="card"><div class="card-label"><i data-lucide="list-checks"></i>checklist</div><div class="card-sub">Resets in ' + Math.floor(a.wclResetSecs / 3600) + 'h ' + Math.floor(a.wclResetSecs % 3600 / 60) + 'm.</div>' +
-      '<div class="small mb">lootboxes found</div><div class="progress mb"><div style="width:' + Math.min(100, a.lootWcl * 10) + '%"></div></div><div class="small muted mb">' + a.lootWcl + ' found in the current window</div>' +
-      '<div class="small mb">crates found</div><div class="progress"><div style="width:' + Math.min(100, a.cratesWcl * 10) + '%"></div></div><div class="small muted mt">' + a.cratesWcl + ' found in the current window</div></div>' +
+      '<div class="card"><div class="card-label"><i data-lucide="list-checks"></i>checklist</div><div class="card-sub">Resets in ' + Math.floor(a.wclResetSecs / 3600) + 'h ' + Math.floor(a.wclResetSecs % 3600 / 60) + 'm. Dashboard state: ' + (a.lootWcl >= 3 && a.cratesWcl >= 3 ? 'done' : a.lootWcl < 3 ? 'hunting loot' : 'hunting crates') + '.</div>' +
+      a.checklist.map(function (c) {
+        var pct = c.total > 0 ? Math.min(100, Math.round(c.current / c.total * 100)) : 0;
+        return '<div class="mb"><div style="display:flex;justify-content:space-between"><span>' + esc(c.label) + '</span><span class="muted small">' + c.current + '/' + c.total + (c.done ? ' ✓' : '') + '</span></div><div class="progress mt"><div style="width:' + pct + '%"></div></div></div>';
+      }).join('') + '<p class="hint">Lootboxes found ' + a.lootWcl + '/3 · weapon crates found ' + a.cratesWcl + '/3' + (a.topggVote ? ' · top.gg vote: ' + esc(a.topggVote) : '') + '.</p></div>' +
       '<div class="card"><div class="card-head"><div><div class="card-label"><i data-lucide="activity"></i>activity</div></div><a class="btn btn-ghost btn-sm" href="#/p/logs"><i data-lucide="file-text"></i>full log</a></div>' +
       '<div class="chips">' + kinds.map(function (k) { return '<button type="button" class="chip ev-chip' + (S.evFilter === k ? ' active' : '') + '" data-kind="' + k + '">' + k + '</button>'; }).join('') + '</div>' +
       '<div class="timeline">' + evs + '</div></div>' +
       '<div class="card"><div class="card-label"><i data-lucide="zoo"></i>zoo</div><div class="card-sub">Last sale ' + (a.lastZooCycle ? 'at cycle ' + num(a.lastZooCycle) : '—') + '.</div>' +
       kv('cycle', a.lastZooCycle ? num(a.lastZooCycle) : '—') + kv('earned', a.lastZoo ? num(a.lastZoo) + ' cowoncy' : '—') + kv('session total', num(a.zooTotal) + ' cowoncy') + '</div>' +
-      '<div class="card"><div class="card-label"><i data-lucide="swords"></i>boss tickets</div><div class="card-sub">Resets at PST midnight in the real bot.</div><div class="big-num">' + a.bossTickets + ' <span class="muted" style="font-size:.95rem">/ 3</span></div>' +
+      '<div class="card"><div class="card-label"><i data-lucide="swords"></i>boss tickets</div><div class="card-sub">Resets at Pacific midnight. Trigger in the real bot: “An OwO boss runs away!” with the guildboss_fight button.</div><div class="big-num">' + a.bossTickets + ' <span class="muted" style="font-size:.95rem">/ 3</span></div>' +
       '<div class="gem-strip mt">' + [1, 2, 3].map(function (i) { return '<span class="gem-slot ' + (i <= a.bossTickets ? 'on' : '') + '">🎟</span>'; }).join('') + '</div></div>' +
       '<div class="card"><div class="card-label"><i data-lucide="crosshair"></i>autohunt · this account</div><div class="card-sub">HuntBot automation state.</div>' +
       kv('running', a.autohuntRunning ? 'yes' : 'no') + kv('remaining', esc(a.autohuntRemaining)) + kv('captcha kind', a.captcha.detected ? 'letterword' : 'none') + kv('cycle', num(a.cycles)) + '</div>' +
@@ -349,7 +363,7 @@
     var hist = sel ? sel.history : A[0].history.map(function (p, i) {
       var b = 0; A.forEach(function (a) { b += a.history[i] ? a.history[i].balance : 0; }); return { ts: p.ts, balance: b };
     });
-    var cmdRows = [['wh', 31240, 99.2, 412], ['wb', 28010, 98.7, 388], ['ws', 9410, 96.1, 1204], ['wcl', 1204, 99.9, 2105], ['wq', 864, 98.4, 1870], ['w zoo', 402, 97.8, 1540], ['w sac all', 389, 95.0, 2210], ['w hug', 210, 99.5, 640], ['owoq', 122, 90.2, 2600], ['w pray', 96, 100, 510]];
+    var cmdRows = [['wh', 159, 100, 475], ['wb', 157, 100, 480], ['w', 22, 100, 422], ['winv', 19, 100, 563], ['wlb', 5, 100, 449], ['wcl', 5, 100, 359], ['wah', 4, 100, 1015], ['wq', 1, 100, 331]];
     var cmdHtml = cmdRows.map(function (r) {
       return '<tr><td><code>' + r[0] + '</code></td><td>' + num(r[1]) + '</td><td>' + (r[1] / cmdRows[0][1] * 100).toFixed(1) + '%</td><td>' + r[2] + '%</td><td>' + num(r[3]) + '</td></tr>';
     }).join('');
@@ -441,15 +455,15 @@
     var g = S.gambling;
     var ledgerRows = [['Bets', num(g.bets)], ['Wins', num(g.wins)], ['Losses', num(g.losses)], ['Pushes', num(g.pushes)], ['Net', (g.net >= 0 ? '+' : '') + num(g.net)], ['Session net', (g.sessionNet >= 0 ? '+' : '') + num(g.sessionNet)], ['Day net', '+' + num(g.dayNet)], ['Best streak', '+' + g.best], ['Worst streak', g.worst]]
       .map(function (r) { return '<tr><td>' + r[0] + '</td><td><b>' + r[1] + '</b></td></tr>'; }).join('');
-    return head('Gambling', 'dices', 'Coinflip-style rounds with limits. Dry run is the default. This demo never sends a bet.', '<span class="pill ok">enabled</span> <span class="badge warn">dry run</span><span class="as-of"> updated just now</span>') +
-      '<p class="small muted mb">Settings live in <a href="#/config">Settings &gt; Gambling</a>.</p>' +
-      '<div class="stat-grid">' + stat('Next bet', num(g.nextBet) + ' 🪙', 'cowoncy on the next round') + stat('Streak', (g.streak >= 0 ? '+' : '') + g.streak, 'wins over losses') + stat('Session net', (g.sessionNet >= 0 ? '+' : '') + num(g.sessionNet), 'since the last reset') + '</div>' +
+    return head('Gambling', 'dices', 'Coinflip-style rounds with limits. Dry run is the default. This demo never sends a bet.', '<span class="pill">off in real settings</span> <span class="badge warn">dry run</span><span class="as-of"> updated just now</span>') +
+      '<p class="small muted mb">Settings live in <a href="#/config">Settings &gt; Gambling</a>. Real defaults: base bet 100, max bet 1,000, stop loss 5,000.</p>' +
+      '<div class="stat-grid">' + stat('Next bet', num(g.nextBet) + ' 🪙', 'base bet 100, max 1,000 (real defaults)') + stat('Streak', (g.streak >= 0 ? '+' : '') + g.streak, 'wins over losses') + stat('Session net', (g.sessionNet >= 0 ? '+' : '') + num(g.sessionNet), 'since the last reset') + '</div>' +
       '<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))">' +
       '<div class="card"><div class="card-head"><div><div class="card-label"><i data-lucide="shield"></i>risk</div><div class="card-sub">Guard rails for automated bets.</div></div><span class="badge warn">dry run is the default</span></div>' +
-      kv('dry_run', 'true') + kv('game', 'coinflip (ws)') + kv('strategy', 'flat') + kv('max bet', '50,000') + kv('daily stop', '−250,000') +
+      kv('dry_run', 'true') + kv('game', 'coinflip (ws)') + kv('strategy', 'flat') + kv('max bet', '1,000') + kv('stop loss', '5,000') + kv('take profit', '10,000') + kv('daily loss limit', '20,000') + kv('cooldown', '120 s') + kv('martingale multiplier', '2.0') +
       '<p class="hint mt">Dry run logs the exact command and sends nothing. The real Run button confirms first.</p></div>' +
       '<div class="card"><div class="card-head"><div><div class="card-label"><i data-lucide="octagon-pause"></i>stop rule</div></div><span class="badge ' + (g.stop === 'clear' ? 'ok' : 'err') + '">' + g.stop + '</span></div>' +
-      kv('state', g.stop) + kv('game', 'coinflip') + kv('strategy', 'flat') + kv('reason', g.stop === 'clear' ? 'limits not hit' : 'net below daily stop (demo)') + '</div>' +
+      kv('state', g.stop) + kv('game', 'coinflip') + kv('strategy', 'flat') + kv('reason', g.stop === 'clear' ? 'limits not hit (stop loss 5,000 · daily loss limit 20,000)' : 'net below daily loss limit (demo)') + '</div>' +
       '<div class="card"><div class="card-label"><i data-lucide="book-open"></i>ledger</div><div class="sched-wrap"><table><thead><tr><th>Counter</th><th>Value</th></tr></thead><tbody id="gam-ledger">' + ledgerRows + '</tbody></table></div>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap" class="mt"><button class="btn btn-primary" id="gam-run"><i data-lucide="play"></i>Run one round</button><button class="btn" id="gam-reset">Reset session</button><span class="small muted" id="gam-result"></span></div></div>' +
       '<div class="card"><div class="card-label"><i data-lucide="chart-pie"></i>outcomes</div><div class="card-sub">Wins, losses and pushes.</div><div class="donut-wrap" id="gam-donut">' +
@@ -620,7 +634,7 @@
     'Themes': [],
     'Hunting': [['hunting.enabled', 'Hunting enabled', 'bool', true], ['autohunt.enabled', 'Autohunt enabled', 'bool', true], ['autohunt.amount', 'Autohunt amount', 'int', 1000]],
     'Captcha': [['captcha.hcaptcha_enabled', 'hCaptcha solver', 'bool', true], ['captcha.kill_after_secs', 'Exit after unresolved hold (s)', 'int', 590], ['safety.exit_on_captcha', 'Exit on captcha', 'bool', true]],
-    'Gems': [['gems.auto_activate', 'Activate missing gems', 'bool', true], ['gems.required', 'Required gem slots', 'text', '1,2,3,4,5']],
+    'Gems': [['gems.auto_activate', 'Activate missing gems', 'bool', true], ['gems.numbers', 'Required gem numbers', 'text', '1,3,4']],
     'Inventory': [['inventory.crate_interval_secs', 'Crate interval (s)', 'int', 50], ['inventory.open_lootboxes', 'Open lootboxes', 'bool', true]],
     'Checklist': [['checklist.vote_enabled', 'top.gg vote', 'bool', true], ['checklist.vote_browser_fallback', 'Vote browser fallback', 'bool', false]],
     'Quests': [['quests.enabled', 'Auto-quest enabled', 'bool', true], ['quests.reroll_unknown', 'Reroll unknown quests', 'bool', true]],
@@ -633,7 +647,7 @@
     'Auto-enhance': [['autoenhance.enabled', 'Auto-enhance', 'bool', false], ['autoenhance.reserve_essence', 'Essence reserve', 'int', 500]],
     'OCR': [['ocr.quest_enabled', 'Quest OCR (local)', 'bool', true]],
     'Economy': [['economy.zoo_sell_enabled', 'Zoo selling', 'bool', true], ['economy.cash_check_cycles', 'Cash check every (cycles)', 'int', 45]],
-    'Gambling': [['gambling.enabled', 'Gambling enabled', 'bool', true], ['gambling.dry_run', 'Dry run (default)', 'bool', true]],
+    'Gambling': [['gambling.enabled', 'Gambling enabled', 'bool', false], ['gambling.dry_run', 'Dry run (default)', 'bool', true], ['gambling.base_bet', 'Base bet', 'int', 100], ['gambling.max_bet', 'Max bet', 'int', 1000], ['gambling.stop_loss', 'Stop loss', 'int', 5000], ['gambling.daily_loss_limit', 'Daily loss limit', 'int', 20000]],
     'Level': [['level.enabled', 'Level tracking', 'bool', true]],
     'Watchdog': [['watchdog.enabled', 'Watchdog', 'bool', true], ['watchdog.stall_minutes', 'Stall limit (min)', 'int', 12]],
     'Safety': [['safety.exit_on_captcha', 'Exit on captcha (read-only)', 'bool', true]],
@@ -820,7 +834,7 @@
         var win = (g.bets * 37) % 10 < 4;
         if (win) { g.wins++; g.net += g.nextBet; g.sessionNet += g.nextBet; g.streak = g.streak > 0 ? g.streak + 1 : 1; g.best = Math.max(g.best, g.streak); }
         else { g.losses++; g.net -= g.nextBet; g.sessionNet -= g.nextBet; g.streak = g.streak < 0 ? g.streak - 1 : -1; g.worst = Math.min(g.worst, g.streak); }
-        if (g.sessionNet < -200000) g.stop = 'armed (demo)';
+        if (g.sessionNet < -20000) g.stop = 'armed (demo)';
         var resEl = $('#gam-result');
         if (resEl) resEl.textContent = 'dry run: ws ' + num(g.nextBet) + ' → ' + (win ? 'win' : 'loss') + ' (not sent)';
         toast('Demo dry run: ws ' + num(g.nextBet) + ' → ' + (win ? 'win' : 'loss') + '. Nothing was sent.', win ? 'ok' : 'warn');

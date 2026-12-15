@@ -80,6 +80,53 @@ def test_demo_uses_no_real_secret_or_send_path() -> None:
     assert "artificial data" in _read(DEMO / "index.html").lower()
 
 
+def test_real_data_formats_from_reverse_engineering() -> None:
+    data = _read(DEMO / "data.js")
+    js = _read(DEMO / "app.js")
+    # Required gems are [1, 3, 4] in the real settings (gems.numbers).
+    assert "requiredGems: [1, 3, 4]" in data
+    # The dashboard renders "gem 1, 3, 4 · 2/3 on" from the numbers list.
+    assert "'gem '" in js
+    assert "missing gem " in js
+    assert " · " in js
+    # The seven real checklist labels, in order.
+    for label in (
+        "Claim your daily",
+        "Claim a vote",
+        "Send a cookie",
+        "Claim a quest",
+        "Use 3 Boss Tickets",
+        "Find 3 Lootboxes",
+        "Find 3 Weapon Crates",
+    ):
+        assert label in data, label
+    # Real quest texts and reward-pill hues.
+    for text in (
+        "Receive an action from a friend",
+        "Manually hunt",
+        "Battle with a friend",
+        "Receive prayers",
+    ):
+        assert text in data, text
+    for hue in ("purple", "orange"):
+        assert f"icon: '{hue}'" in data, hue
+    # No real Discord user id in the demo. Demo ids are 100000000000000001..
+    assert "discord_id: '100000000000000001'" in data
+    assert "cdn.discordapp.com/avatars/" not in data + js
+
+
+def test_real_inventory_item_pictures_exist() -> None:
+    items = DEMO / "assets" / "items"
+    files = sorted(p.name for p in items.iterdir()) if items.is_dir() else []
+    assert len(files) >= 34, files
+    for required in ("bcrate.png", "crate.png", "cgem3.png", "cstar.png", "greatsword.png"):
+        assert required in files, required
+    data = _read(DEMO / "data.js")
+    assert "assets/items/cgem3.png" in data
+    assert "assets/items/bcrate.png" in data
+    assert "assets/items/greatsword.png" in data
+
+
 def test_pages_publishing_is_documented() -> None:
     readme = _read(DEMO / "README.md")
     assert "gh-pages" in readme

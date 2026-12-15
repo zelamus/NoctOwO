@@ -160,3 +160,6 @@ tr:last-child td{border-bottom:none}
 .alert-box{border:1px solid var(--amber-soft);background:var(--amber-soft);border-radius:var(--radius-sm);padding:12px 14px;margin-bottom:14px}
 .alert-box.err{border-color:var(--red-soft);background:var(--red-soft)}
 pre.code{font-family:var(--mono);font-size:.78rem;background:var(--surface-2);border:1px solid var(--hairline);border-radius:var(--radius-sm);padding:10px 12px;overflow-x:auto}
+.item-pic{width:44px;height:44px;object-fit:contain;display:block;margin:0 auto}
+.reward-pill{display:inline-flex;align-items:center;gap:5px;background:var(--surface-2);border:1px solid var(--hairline);border-radius:999px;padding:2px 9px;font-family:var(--mono);font-size:.72rem;color:var(--ink-dim);margin-right:4px}
+.hue-dot{width:9px;height:9px;border-radius:50%;display:inline-block}
