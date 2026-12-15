@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NoctOwo · dashboard (demo)</title>
+<meta name="description" content="Interactive static demo of the NoctOwo dashboard. Artificial data for five demo accounts: zelamus, zelamus2, zelamus3, zelamus4, zelamus5.">
+<link rel="icon" href="assets/brand.png" type="image/png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="demo-banner">
+  <span class="dot-live" aria-hidden="true"></span>
+  <span><strong>Static demo.</strong> Every page uses artificial data. No bot runs. No token is used. No command is sent.</span>
+  <span>Accounts: <strong>zelamus</strong> · zelamus2 · zelamus3 · zelamus4 · zelamus5</span>
+  <a href="https://github.com/zelamus/NoctOwO">zelamus/NoctOwO on GitHub</a>
+</div>
+
+<header id="header" class="glass">
+  <a class="brand" href="#/" aria-label="Overview">
+    <span class="brand-mark" aria-hidden="true"><img src="assets/brand.png" alt=""></span>
+    <span class="brand-name">NoctOwo</span>
+  </a>
+  <nav id="nav" aria-label="Demo pages"></nav>
+</header>
+
+<main id="page"><div id="app"></div></main>
+
+<footer id="page-foot">
+  <span class="foot-brand">NoctOwo</span><span>·</span>
+  <span><b id="foot-cycle">—</b> cycles</span><span>·</span>
+  <span><b id="foot-uptime">—</b> uptime</span><span>·</span>
+  <span>snapshot <b id="foot-age">—</b> old</span><span>·</span>
+  <span><span class="dot"></span> <span id="conn-label">demo online</span></span>
+</footer>
+
+<div id="toast" aria-live="polite"></div>
+
+<script src="assets/lucide.min.js"></script>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
