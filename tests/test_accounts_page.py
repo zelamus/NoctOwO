@@ -205,6 +205,28 @@ async def test_start_failure_returns_fixed_text(monkeypatch):
     assert "secret" not in response.text
 
 
+def test_page_has_an_add_account_button_that_opens_a_popup():
+    assert 'id="ac-add"' in page._BODY
+    assert "+ Add account" in page._BODY
+    assert 'id="ac-modal" hidden' in page._BODY
+    assert 'role="dialog"' in page._BODY
+    assert 'aria-modal="true"' in page._BODY
+    assert 'aria-labelledby="ac-form-title"' in page._BODY
+    assert "openModal" in page._SCRIPT
+    assert "closeModal" in page._SCRIPT
+
+
+def test_page_has_no_risk_card():
+    assert "More accounts raise the ban risk" not in page._BODY
+    assert ">risk<" not in page._BODY
+    assert "ac-warn" not in page._BODY
+
+
+def test_page_secrets_card_points_account_keys_to_profiles():
+    assert "belong to a profile" in page._BODY
+    assert "server secrets" in page._BODY
+
+
 @pytest.mark.asyncio
 async def test_stop_failure_returns_fixed_text(monkeypatch):
     def boom(self, name):

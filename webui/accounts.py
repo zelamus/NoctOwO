@@ -348,15 +348,18 @@ async def handle_stop(request, dashboard=None) -> web.Response:
 _BODY = """\
 <style>
 .ac-actions{display:flex;flex-wrap:wrap;gap:6px}
-.form-actions .btn[hidden]{display:none}
 .ac-error{min-height:1em;margin:0}
-.ac-warn{
-  margin:0;font-size:0.82rem;line-height:1.55;color:var(--amber);
-}
-.ac-help{
-  margin:12px 0 0;font-size:0.82rem;line-height:1.55;color:var(--ink-dim);
-}
 #sc-rows{grid-template-columns:repeat(auto-fill,minmax(260px,1fr))}
+.ac-modal-overlay{
+  position:fixed;inset:0;z-index:400;background:rgba(5,6,10,0.66);
+  display:flex;align-items:flex-start;justify-content:center;
+  padding:24px 16px;overflow-y:auto;
+}
+.ac-modal-overlay[hidden]{display:none}
+.ac-modal{width:min(680px,100%);max-height:calc(100vh - 48px);overflow-y:auto;padding:20px}
+.ac-modal-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:12px}
+.ac-modal-title{margin:0}
+.ac-empty-actions{margin-top:12px}
 </style>
 <div class="page-head">
   <div>
@@ -366,6 +369,7 @@ _BODY = """\
   <div class="page-actions">
     <span class="status-pill waiting" id="ac-pill">idle</span>
     <span class="as-of" id="ac-meta">not read yet</span>
+    <button class="btn btn-primary" id="ac-add" type="button">+ Add account</button>
   </div>
 </div>
 
@@ -396,12 +400,34 @@ _BODY = """\
     </table></div>
   </section>
 
-  <section class="card col-7">
+  <section class="card col-12">
     <div class="card-head">
       <div>
-        <div class="card-label" id="ac-form-title">Add account</div>
+        <div class="card-label">server secrets</div>
+        <div class="card-sub">TOKEN, PRAY_TOKEN and CHANNEL_ID belong to a profile. Use Add account or Edit for those values. Global keys stay in the server environment. Type a new value, then Save. Clear empties the key. A value is never sent back to this page. A restart may be needed before the bot reads a new value.</div>
+      </div>
+      <div class="page-actions">
+        <span class="badge live" id="sc-live">polling</span>
+        <span class="as-of" id="sc-updated">not read yet</span>
+      </div>
+    </div>
+    <div class="stat-grid">
+      <div class="stat"><span>Set</span><b id="sc-set-count">&mdash;</b><small>keys with a value</small></div>
+      <div class="stat"><span>Unset</span><b id="sc-unset-count">&mdash;</b><small>keys with no value</small></div>
+    </div>
+    <div class="form-grid" id="sc-rows"></div>
+    <p class="form-note" id="sc-error"></p>
+  </section>
+</div>
+
+<div class="ac-modal-overlay" id="ac-modal" hidden>
+  <div class="card ac-modal" role="dialog" aria-modal="true" aria-labelledby="ac-form-title">
+    <div class="ac-modal-head">
+      <div>
+        <div class="card-label ac-modal-title" id="ac-form-title">Add account</div>
         <div class="card-sub">A blank token field keeps the stored token. The page never shows a token again.</div>
       </div>
+      <button class="btn btn-ghost btn-sm" id="ac-close" type="button" aria-label="Close dialog">&times;</button>
     </div>
     <form id="ac-form" autocomplete="off">
       <div class="form-grid">
@@ -444,7 +470,7 @@ _BODY = """\
           <label class="field-label" for="ac-proxy">Proxy</label>
           <input class="input" id="ac-proxy" name="proxy" type="text"
                  placeholder="socks5://127.0.0.1:9050">
-          <small id="ac-proxy-hint">Blank keeps the stored proxy when you edit. Blank uses no proxy for a new account.</small>
+          <small id="ac-proxy-hint">Blank uses no proxy for a new account.</small>
         </div>
         <label class="field switch-field">
           <span class="field-label">Clear proxy</span>
@@ -464,43 +490,11 @@ _BODY = """\
         </label>
       </div>
     </form>
-  </section>
-
-  <section class="card col-5">
-    <div class="card-head">
-      <div>
-        <div class="card-label">risk</div>
-        <div class="card-sub">A selfbot breaks the Discord Terms of Service.</div>
-      </div>
+    <div class="form-actions">
+      <button class="btn btn-primary" id="ac-save" type="submit" form="ac-form">Save account</button>
+      <button class="btn btn-ghost" id="ac-cancel" type="button">Cancel</button>
+      <span class="form-note err ac-error" id="ac-error"></span>
     </div>
-    <p class="ac-warn">More accounts raise the ban risk. Keep each account in a separate server. Use one token per profile and never share a token.</p>
-    <p class="ac-help">The supervisor starts and stops each process. A stopped process keeps its last exit code. Delete removes the profile and stops the process.</p>
-    <p class="ac-help">The page reads each token as set or unset. A saved token is never sent back to the browser.</p>
-  </section>
-
-  <section class="card col-12">
-    <div class="card-head">
-      <div>
-        <div class="card-label">secrets</div>
-        <div class="card-sub">Account keys are saved with your account. Other values stay in the server environment. Type a new value, then Save. Clear empties the key. A value is never sent back to this page. A restart may be needed before the bot reads a new value.</div>
-      </div>
-      <div class="page-actions">
-        <span class="badge live" id="sc-live">polling</span>
-        <span class="as-of" id="sc-updated">not read yet</span>
-      </div>
-    </div>
-    <div class="stat-grid">
-      <div class="stat"><span>Set</span><b id="sc-set-count">&mdash;</b><small>keys with a value</small></div>
-      <div class="stat"><span>Unset</span><b id="sc-unset-count">&mdash;</b><small>keys with no value</small></div>
-    </div>
-    <div class="form-grid" id="sc-rows"></div>
-    <p class="form-note" id="sc-error"></p>
-  </section>
-
-  <div class="card col-12 form-actions" style="margin-top:0">
-    <button class="btn btn-primary" id="ac-save" type="submit" form="ac-form">Save account</button>
-    <button class="btn btn-ghost" id="ac-cancel" type="button" hidden>Cancel</button>
-    <span class="form-note err ac-error" id="ac-error"></span>
   </div>
 </div>
 """
@@ -526,6 +520,9 @@ const noteEl = document.getElementById('ac-note');
 const enabledEl = document.getElementById('ac-enabled');
 const saveBtn = document.getElementById('ac-save');
 const cancelBtn = document.getElementById('ac-cancel');
+const addBtn = document.getElementById('ac-add');
+const closeBtn = document.getElementById('ac-close');
+const modal = document.getElementById('ac-modal');
 const errorEl = document.getElementById('ac-error');
 const metaEl = document.getElementById('ac-meta');
 const pill = document.getElementById('ac-pill');
@@ -544,9 +541,32 @@ let busy = false;
 let actionBusy = false;
 let formDirty = false;
 let pollToastShown = false;
+let lastOpener = null;
 
 function setText(el, value){
   if(el) el.textContent = (value == null || value === '') ? DASH : String(value);
+}
+
+function hideModal(){
+  if(!modal) return;
+  modal.hidden = true;
+  if(lastOpener && lastOpener.focus) lastOpener.focus({preventScroll: true});
+}
+
+function openModal(opener){
+  if(!modal) return;
+  lastOpener = opener || document.activeElement;
+  modal.hidden = false;
+  (editing ? tokenEl : nameEl).focus();
+}
+
+async function closeModal(){
+  if(!modal || modal.hidden) return;
+  if(formDirty){
+    if(!(await window.confirmDialog('Discard your changes?', 'Discard'))) return;
+  }
+  resetForm();
+  hideModal();
 }
 
 function cell(value){
@@ -630,7 +650,19 @@ function render(data){
     const title = document.createElement('div');
     title.className = 'empty-title';
     title.textContent = 'No accounts yet';
-    empty.append(title, document.createTextNode('Add one with the form below.'));
+    empty.append(title, document.createTextNode('Add your first account to get started.'));
+    const emptyActions = document.createElement('div');
+    emptyActions.className = 'ac-actions ac-empty-actions';
+    const addFirst = document.createElement('button');
+    addFirst.type = 'button';
+    addFirst.className = 'btn btn-primary btn-sm';
+    addFirst.textContent = 'Add account';
+    addFirst.addEventListener('click', function(){
+      resetForm();
+      openModal(addFirst);
+    });
+    emptyActions.appendChild(addFirst);
+    empty.appendChild(emptyActions);
     td.appendChild(empty);
     tr.appendChild(td);
     rowsBody.appendChild(tr);
@@ -644,6 +676,7 @@ function render(data){
 
   if(editing && !profiles.some(function(item){ return item.name === editing; })){
     resetForm();
+    hideModal();
   }
 
   const running = Number(data && data.running) || 0;
@@ -710,7 +743,7 @@ async function removeAccount(name, btn){
   try{
     await api('/api/accounts/' + encodeURIComponent(name), {method: 'DELETE'});
     toast('Deleted ' + name, 'ok');
-    if(editing === name) resetForm();
+    if(editing === name){ resetForm(); hideModal(); }
     await refresh();
   }catch(e){
     toast(e.message, 'error');
@@ -720,7 +753,7 @@ async function removeAccount(name, btn){
   }
 }
 
-function startEdit(name){
+function startEdit(name, opener){
   const profile = profiles.find(function(item){ return item.name === name; });
   if(!profile) return;
   editing = profile.name;
@@ -741,15 +774,14 @@ function startEdit(name){
   noteEl.value = profile.note || '';
   enabledEl.checked = !!profile.enabled;
   formTitle.textContent = 'Edit ' + profile.name;
-  cancelBtn.hidden = false;
   errorEl.textContent = '';
-  form.scrollIntoView({behavior: 'smooth', block: 'nearest'});
+  openModal(opener);
 }
 
 function resetForm(){
   editing = null;
   formDirty = false;
-  if(proxyHintEl) proxyHintEl.textContent = 'Blank keeps the stored proxy when you edit. Blank uses no proxy for a new account.';
+  if(proxyHintEl) proxyHintEl.textContent = 'Blank uses no proxy for a new account.';
   form.reset();
   nameEl.disabled = false;
   tokenEl.placeholder = 'paste the account token';
@@ -757,7 +789,6 @@ function resetForm(){
   prayClearEl.checked = false;
   proxyClearEl.checked = false;
   formTitle.textContent = 'Add account';
-  cancelBtn.hidden = true;
   errorEl.textContent = '';
 }
 
@@ -770,7 +801,7 @@ rowsBody.addEventListener('click', function(ev){
   const name = btn.dataset.name || '';
   if(action === 'start') act(name, 'start', 'Started', btn);
   else if(action === 'stop') act(name, 'stop', 'Stopped', btn);
-  else if(action === 'edit') startEdit(name);
+  else if(action === 'edit') startEdit(name, btn);
   else if(action === 'delete') removeAccount(name, btn);
 });
 
@@ -799,6 +830,7 @@ form.addEventListener('submit', async function(ev){
     const saved = (data && data.profile && data.profile.name) || payload.name;
     toast('Saved ' + saved, 'ok');
     resetForm();
+    hideModal();
     await refresh();
   }catch(e){
     errorEl.textContent = e.message;
@@ -814,7 +846,40 @@ window.addEventListener('beforeunload', function(ev){
   if(formDirty){ ev.preventDefault(); ev.returnValue = ''; }
 });
 
-cancelBtn.addEventListener('click', resetForm);
+if(addBtn){
+  addBtn.addEventListener('click', function(){
+    resetForm();
+    openModal(addBtn);
+  });
+}
+if(closeBtn) closeBtn.addEventListener('click', function(){ closeModal(); });
+cancelBtn.addEventListener('click', function(){ closeModal(); });
+if(modal){
+  modal.addEventListener('click', function(ev){
+    if(ev.target === modal) closeModal();
+  });
+  modal.addEventListener('keydown', function(ev){
+    if(ev.key === 'Escape'){
+      ev.preventDefault();
+      closeModal();
+      return;
+    }
+    if(ev.key !== 'Tab') return;
+    const focusable = Array.from(
+      modal.querySelectorAll('button, input, select, [tabindex]')
+    ).filter(function(el){ return !el.disabled && el.offsetParent !== null; });
+    if(!focusable.length) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if(ev.shiftKey && document.activeElement === first){
+      ev.preventDefault();
+      last.focus();
+    }else if(!ev.shiftKey && document.activeElement === last){
+      ev.preventDefault();
+      first.focus();
+    }
+  });
+}
 
 document.addEventListener('visibilitychange', function(){
   if(!document.hidden) refresh();
@@ -1056,8 +1121,15 @@ async def _json_object(request) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+def _account_key_response(key) -> web.Response | None:
+    """Return a 400 response for an account key, or None for a global key."""
+    if isinstance(key, str) and key in secret_store.ACCOUNT_KEYS:
+        return _bad("Account keys belong to a profile. Use Add account or Edit instead.")
+    return None
+
+
 async def handle_secrets_list(request, dashboard=None) -> web.Response:
-    """GET /api/secrets — the key names and their state, never a value."""
+    """GET /api/secrets — global key names and their state, never a value."""
     try:
         states = secret_store.status()
     except Exception:
@@ -1068,15 +1140,19 @@ async def handle_secrets_list(request, dashboard=None) -> web.Response:
     keys = [
         {"key": key, "state": states.get(key, "unset")}
         for key in secret_store.SECRET_KEYS
+        if key not in secret_store.ACCOUNT_KEYS
     ]
     return web.json_response({"keys": keys, "env_path": env_name()})
 
 
 async def handle_secrets_set(request, dashboard=None) -> web.Response:
-    """POST /api/secrets — save one secret."""
+    """POST /api/secrets — save one global secret."""
     data = await _json_object(request)
     key = data.get("key")
     value = data.get("value")
+    rejected = _account_key_response(key)
+    if rejected is not None:
+        return rejected
     if not isinstance(key, str) or not key:
         return _bad("key must be a secret name")
     if not isinstance(value, str):
@@ -1094,9 +1170,12 @@ async def handle_secrets_set(request, dashboard=None) -> web.Response:
 
 
 async def handle_secrets_clear(request, dashboard=None) -> web.Response:
-    """POST /api/secrets/clear — empty one secret."""
+    """POST /api/secrets/clear — empty one global secret."""
     data = await _json_object(request)
     key = data.get("key")
+    rejected = _account_key_response(key)
+    if rejected is not None:
+        return rejected
     if not isinstance(key, str) or not key:
         return _bad("key must be a secret name")
     try:
