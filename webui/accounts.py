@@ -356,10 +356,13 @@ _BODY = """\
   padding:24px 16px;overflow-y:auto;
 }
 .ac-modal-overlay[hidden]{display:none}
-.ac-modal{width:min(680px,100%);max-height:calc(100vh - 48px);overflow-y:auto;padding:20px}
+.ac-modal{width:min(680px,100%);padding:20px}
 .ac-modal-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:12px}
 .ac-modal-title{margin:0}
+.ac-close{min-width:40px;min-height:40px}
 .ac-empty-actions{margin-top:12px}
+#toast{z-index:500}
+.confirm-overlay{z-index:450}
 </style>
 <div class="page-head">
   <div>
@@ -421,67 +424,67 @@ _BODY = """\
 </div>
 
 <div class="ac-modal-overlay" id="ac-modal" hidden>
-  <div class="card ac-modal" role="dialog" aria-modal="true" aria-labelledby="ac-form-title">
+  <div class="card ac-modal" role="dialog" aria-modal="true" aria-labelledby="ac-form-title" aria-describedby="ac-form-sub">
     <div class="ac-modal-head">
       <div>
-        <div class="card-label ac-modal-title" id="ac-form-title">Add account</div>
-        <div class="card-sub">A blank token field keeps the stored token. The page never shows a token again.</div>
+        <h2 class="card-label ac-modal-title" id="ac-form-title">Add account</h2>
+        <div class="card-sub" id="ac-form-sub">Fill in the token and channel. The page never shows a token again.</div>
       </div>
-      <button class="btn btn-ghost btn-sm" id="ac-close" type="button" aria-label="Close dialog">&times;</button>
+      <button class="btn btn-ghost btn-sm ac-close" id="ac-close" type="button" aria-label="Close dialog">&times;</button>
     </div>
     <form id="ac-form" autocomplete="off">
       <div class="form-grid">
         <div class="field">
           <label class="field-label" for="ac-name">Name</label>
           <input class="input" id="ac-name" name="name" type="text" maxlength="32"
-                 placeholder="main" required>
-          <small>Lowercase, no spaces.</small>
+                 placeholder="main" required aria-describedby="ac-name-hint">
+          <small id="ac-name-hint">Lowercase, no spaces.</small>
         </div>
         <div class="field">
           <label class="field-label" for="ac-token">Token</label>
           <input class="input" id="ac-token" name="token" type="password"
-                 placeholder="paste the account token">
-          <small>Stored in accounts.json.</small>
+                 placeholder="paste the account token" aria-describedby="ac-token-hint">
+          <small id="ac-token-hint">Stored in accounts.json.</small>
         </div>
         <div class="field">
           <label class="field-label" for="ac-pray">Pray token</label>
           <input class="input" id="ac-pray" name="pray_token" type="password"
-                 placeholder="optional, blank keeps the stored one">
-          <small>Starts praybot.py with the account.</small>
+                 placeholder="optional" aria-describedby="ac-pray-hint">
+          <small id="ac-pray-hint">Starts praybot.py with the account.</small>
         </div>
-        <label class="field switch-field">
+        <label class="field switch-field" id="ac-pray-clear-field" hidden>
           <span class="field-label">Clear pray token</span>
-          <input id="ac-pray-clear" type="checkbox">
-          <small>Remove the stored pray token on save.</small>
+          <input id="ac-pray-clear" type="checkbox" aria-describedby="ac-pray-clear-hint">
+          <small id="ac-pray-clear-hint">Remove the stored pray token on save. It discards a typed pray token.</small>
         </label>
         <div class="field">
           <label class="field-label" for="ac-channel">Channel ID</label>
           <input class="input" id="ac-channel" name="channel_id" type="number"
-                 min="1" step="1" placeholder="123456789012345678">
-          <small>Main automation channel.</small>
+                 min="1" step="1" placeholder="123456789012345678" aria-describedby="ac-channel-hint">
+          <small id="ac-channel-hint">Main automation channel.</small>
         </div>
         <div class="field">
           <label class="field-label" for="ac-port">Dashboard port</label>
           <input class="input" id="ac-port" name="dashboard_port" type="number"
-                 min="1024" max="65535" step="1" placeholder="8081">
-          <small>From 1024 to 65535. Each account needs its own.</small>
+                 min="1024" max="65535" step="1" placeholder="8081" aria-describedby="ac-port-hint">
+          <small id="ac-port-hint">From 1024 to 65535. Each account needs its own.</small>
         </div>
         <div class="field">
           <label class="field-label" for="ac-proxy">Proxy</label>
           <input class="input" id="ac-proxy" name="proxy" type="text"
-                 placeholder="socks5://127.0.0.1:9050">
+                 placeholder="socks5://127.0.0.1:9050" aria-describedby="ac-proxy-hint">
           <small id="ac-proxy-hint">Blank uses no proxy for a new account.</small>
         </div>
-        <label class="field switch-field">
+        <label class="field switch-field" id="ac-proxy-clear-field" hidden>
           <span class="field-label">Clear proxy</span>
-          <input id="ac-proxy-clear" type="checkbox">
-          <small>Remove the stored proxy on save.</small>
+          <input id="ac-proxy-clear" type="checkbox" aria-describedby="ac-proxy-clear-hint">
+          <small id="ac-proxy-clear-hint">Remove the stored proxy on save. It discards a typed proxy.</small>
         </label>
         <div class="field">
           <label class="field-label" for="ac-note">Note</label>
           <input class="input" id="ac-note" name="note" type="text"
-                 maxlength="200" placeholder="optional">
-          <small>Shown on this page only.</small>
+                 maxlength="200" placeholder="optional" aria-describedby="ac-note-hint">
+          <small id="ac-note-hint">Shown in the Edit dialog only.</small>
         </div>
         <label class="field switch-field">
           <span class="field-label">Enabled</span>
@@ -493,7 +496,7 @@ _BODY = """\
     <div class="form-actions">
       <button class="btn btn-primary" id="ac-save" type="submit" form="ac-form">Save account</button>
       <button class="btn btn-ghost" id="ac-cancel" type="button">Cancel</button>
-      <span class="form-note err ac-error" id="ac-error"></span>
+      <span class="form-note err ac-error" id="ac-error" role="alert"></span>
     </div>
   </div>
 </div>
@@ -532,6 +535,9 @@ const enabledCountEl = document.getElementById('ac-enabled-count');
 const exitedEl = document.getElementById('ac-exited');
 const pollErrorEl = document.getElementById('ac-poll-error');
 const proxyHintEl = document.getElementById('ac-proxy-hint');
+const formSubEl = document.getElementById('ac-form-sub');
+const prayClearField = document.getElementById('ac-pray-clear-field');
+const proxyClearField = document.getElementById('ac-proxy-clear-field');
 
 const DASH = '\u2014';
 const REFRESH_MS = __REFRESH_MS__;
@@ -542,28 +548,44 @@ let actionBusy = false;
 let formDirty = false;
 let pollToastShown = false;
 let lastOpener = null;
+let submitting = false;
 
 function setText(el, value){
   if(el) el.textContent = (value == null || value === '') ? DASH : String(value);
 }
 
-function hideModal(){
+function restoreOpenerFocus(){
+  let target = lastOpener;
+  if(target && target.dataset && target.dataset.action && target.dataset.name){
+    const fresh = rowsBody.querySelector(
+      'button[data-action="' + target.dataset.action + '"][data-name="' + target.dataset.name + '"]'
+    );
+    if(fresh) target = fresh;
+  }
+  if(!target || !target.isConnected) target = addBtn;
+  if(target && target.focus) target.focus({preventScroll: true});
+}
+
+function hideModal(restoreFocus){
   if(!modal) return;
   modal.hidden = true;
-  if(lastOpener && lastOpener.focus) lastOpener.focus({preventScroll: true});
+  document.body.style.overflow = '';
+  if(restoreFocus !== false) restoreOpenerFocus();
 }
 
 function openModal(opener){
-  if(!modal) return;
+  if(!modal || submitting) return;
   lastOpener = opener || document.activeElement;
   modal.hidden = false;
+  document.body.style.overflow = 'hidden';
   (editing ? tokenEl : nameEl).focus();
 }
 
 async function closeModal(){
-  if(!modal || modal.hidden) return;
+  if(!modal || modal.hidden || submitting) return;
   if(formDirty){
     if(!(await window.confirmDialog('Discard your changes?', 'Discard'))) return;
+    if(submitting) return;
   }
   resetForm();
   hideModal();
@@ -575,10 +597,10 @@ function cell(value){
   return td;
 }
 
-function actionButton(label, action, name, disabled){
+function actionButton(label, action, name, disabled, danger){
   const btn = document.createElement('button');
   btn.type = 'button';
-  btn.className = 'btn btn-sm';
+  btn.className = 'btn btn-sm' + (danger ? ' btn-danger' : '');
   btn.textContent = label;
   btn.dataset.action = action;
   btn.dataset.name = name;
@@ -623,12 +645,12 @@ function buildRow(profile, state){
   ));
   actions.appendChild(actionButton('Stop', 'stop', profile.name, !running));
   actions.appendChild(actionButton('Edit', 'edit', profile.name, false));
-  actions.appendChild(actionButton('Delete', 'delete', profile.name, false));
+  actions.appendChild(actionButton('Delete', 'delete', profile.name, false, true));
   tr.appendChild(actions);
   return tr;
 }
 
-function render(data){
+function render(data, forceRows){
   profiles = Array.isArray(data && data.profiles) ? data.profiles : [];
   const status = Array.isArray(data && data.status) ? data.status : [];
   const byName = new Map();
@@ -639,7 +661,8 @@ function render(data){
   if(pollErrorEl) pollErrorEl.textContent = '';
   pollToastShown = false;
   const focusInsideRows = rowsBody.contains(document.activeElement);
-  if(!focusInsideRows){
+  const modalOpen = modal && !modal.hidden;
+  if(!modalOpen && (!focusInsideRows || forceRows)){
   rowsBody.textContent = '';
   if(!profiles.length){
     const tr = document.createElement('tr');
@@ -675,8 +698,11 @@ function render(data){
   }
 
   if(editing && !profiles.some(function(item){ return item.name === editing; })){
+    const wasDirty = formDirty;
+    const goneName = editing;
     resetForm();
     hideModal();
+    if(wasDirty) toast('Account ' + goneName + ' was removed. Your edits were closed.', 'warn');
   }
 
   const running = Number(data && data.running) || 0;
@@ -697,11 +723,11 @@ function render(data){
   setText(metaEl, 'updated ' + new Date().toLocaleTimeString([], {hour12: false}));
 }
 
-async function refresh(){
+async function refresh(forceRows){
   if(busy || document.hidden) return;
   busy = true;
   try{
-    render(await api('/api/accounts'));
+    render(await api('/api/accounts'), forceRows);
   }catch(e){
     if(pollErrorEl) pollErrorEl.textContent = 'Could not read accounts: ' + e.message;
     if(!pollToastShown){
@@ -758,22 +784,31 @@ function startEdit(name, opener){
   if(!profile) return;
   editing = profile.name;
   nameEl.value = profile.name;
-  nameEl.disabled = true;
+  nameEl.readOnly = true;
   tokenEl.value = '';
   tokenEl.placeholder = 'leave blank to keep the stored token';
+  tokenEl.required = false;
   prayEl.value = '';
   prayEl.placeholder = 'leave blank to keep the stored pray token';
+  prayEl.disabled = false;
   prayClearEl.checked = false;
+  if(prayClearField) prayClearField.hidden = false;
   proxyClearEl.checked = false;
+  proxyEl.disabled = false;
+  if(proxyClearField) proxyClearField.hidden = false;
   channelEl.value = profile.channel_id == null ? '' : String(profile.channel_id);
+  channelEl.required = false;
   portEl.value = profile.dashboard_port == null
     ? '' : String(profile.dashboard_port);
+  portEl.required = false;
   proxyEl.value = '';
   if(proxyHintEl) proxyHintEl.textContent = profile.proxy ? 'Leave blank to keep the stored proxy.' : 'Blank uses no proxy.';
   formDirty = false;
   noteEl.value = profile.note || '';
   enabledEl.checked = !!profile.enabled;
   formTitle.textContent = 'Edit ' + profile.name;
+  if(formSubEl) formSubEl.textContent = 'A blank token field keeps the stored token. The page never shows a token again.';
+  saveBtn.textContent = 'Save changes';
   errorEl.textContent = '';
   openModal(opener);
 }
@@ -783,12 +818,21 @@ function resetForm(){
   formDirty = false;
   if(proxyHintEl) proxyHintEl.textContent = 'Blank uses no proxy for a new account.';
   form.reset();
-  nameEl.disabled = false;
+  nameEl.readOnly = false;
   tokenEl.placeholder = 'paste the account token';
-  prayEl.placeholder = 'optional, blank keeps the stored one';
+  tokenEl.required = true;
+  prayEl.placeholder = 'optional';
+  prayEl.disabled = false;
   prayClearEl.checked = false;
+  if(prayClearField) prayClearField.hidden = true;
   proxyClearEl.checked = false;
+  proxyEl.disabled = false;
+  if(proxyClearField) proxyClearField.hidden = true;
+  channelEl.required = true;
+  portEl.required = true;
   formTitle.textContent = 'Add account';
+  if(formSubEl) formSubEl.textContent = 'Fill in the token and channel. The page never shows a token again.';
+  saveBtn.textContent = 'Save account';
   errorEl.textContent = '';
 }
 
@@ -807,6 +851,7 @@ rowsBody.addEventListener('click', function(ev){
 
 form.addEventListener('submit', async function(ev){
   ev.preventDefault();
+  if(submitting) return;
   errorEl.textContent = '';
   const payload = {
     name: nameEl.value.trim(),
@@ -820,7 +865,10 @@ form.addEventListener('submit', async function(ev){
     enabled: !!enabledEl.checked,
     note: noteEl.value.trim()
   };
+  submitting = true;
   saveBtn.disabled = true;
+  cancelBtn.disabled = true;
+  if(closeBtn) closeBtn.disabled = true;
   try{
     const data = await api('/api/accounts', {
       method: 'POST',
@@ -830,18 +878,30 @@ form.addEventListener('submit', async function(ev){
     const saved = (data && data.profile && data.profile.name) || payload.name;
     toast('Saved ' + saved, 'ok');
     resetForm();
-    hideModal();
-    await refresh();
+    hideModal(false);
+    await refresh(true);
+    restoreOpenerFocus();
   }catch(e){
     errorEl.textContent = e.message;
     toast(e.message, 'error');
+    const msg = String(e.message || '').toLowerCase();
+    const target = msg.indexOf('channel') !== -1 ? channelEl
+      : msg.indexOf('port') !== -1 ? portEl
+      : msg.indexOf('name') !== -1 ? nameEl
+      : tokenEl;
+    if(target && !target.disabled) target.focus();
   }finally{
+    submitting = false;
     saveBtn.disabled = false;
+    cancelBtn.disabled = false;
+    if(closeBtn) closeBtn.disabled = false;
   }
 });
 
 form.addEventListener('input', function(){ formDirty = true; });
 form.addEventListener('change', function(){ formDirty = true; });
+prayClearEl.addEventListener('change', function(){ prayEl.disabled = !!prayClearEl.checked; });
+proxyClearEl.addEventListener('change', function(){ proxyEl.disabled = !!proxyClearEl.checked; });
 window.addEventListener('beforeunload', function(ev){
   if(formDirty){ ev.preventDefault(); ev.returnValue = ''; }
 });
@@ -858,28 +918,33 @@ if(modal){
   modal.addEventListener('click', function(ev){
     if(ev.target === modal) closeModal();
   });
-  modal.addEventListener('keydown', function(ev){
-    if(ev.key === 'Escape'){
-      ev.preventDefault();
-      closeModal();
-      return;
-    }
-    if(ev.key !== 'Tab') return;
-    const focusable = Array.from(
-      modal.querySelectorAll('button, input, select, [tabindex]')
-    ).filter(function(el){ return !el.disabled && el.offsetParent !== null; });
-    if(!focusable.length) return;
-    const first = focusable[0];
-    const last = focusable[focusable.length - 1];
-    if(ev.shiftKey && document.activeElement === first){
-      ev.preventDefault();
-      last.focus();
-    }else if(!ev.shiftKey && document.activeElement === last){
-      ev.preventDefault();
-      first.focus();
-    }
-  });
 }
+document.addEventListener('keydown', function(ev){
+  if(!modal || modal.hidden) return;
+  if(ev.key === 'Escape'){
+    ev.preventDefault();
+    closeModal();
+    return;
+  }
+  if(ev.key !== 'Tab') return;
+  const focusable = Array.from(
+    modal.querySelectorAll('button, input, select, [tabindex]')
+  ).filter(function(el){ return !el.disabled && el.offsetParent !== null; });
+  if(!focusable.length) return;
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+  const active = document.activeElement;
+  if(!modal.contains(active)){
+    ev.preventDefault();
+    first.focus();
+  }else if(ev.shiftKey && active === first){
+    ev.preventDefault();
+    last.focus();
+  }else if(!ev.shiftKey && active === last){
+    ev.preventDefault();
+    first.focus();
+  }
+});
 
 document.addEventListener('visibilitychange', function(){
   if(!document.hidden) refresh();
@@ -955,6 +1020,7 @@ function buildRow(item){
   input.autocomplete = 'new-password';
   input.spellcheck = false;
   input.placeholder = 'new value';
+  input.setAttribute('aria-label', String(item.key || '') + ' value');
 
   const save = document.createElement('button');
   save.type = 'button';
@@ -964,6 +1030,7 @@ function buildRow(item){
   const saveLabel = document.createElement('span');
   saveLabel.className = 'btn-label';
   saveLabel.textContent = 'Save';
+  save.setAttribute('aria-label', 'Save ' + String(item.key || ''));
   save.append(saveIcon, saveLabel);
 
   const clear = document.createElement('button');
@@ -974,6 +1041,7 @@ function buildRow(item){
   const clearLabel = document.createElement('span');
   clearLabel.className = 'btn-label';
   clearLabel.textContent = 'Clear';
+  clear.setAttribute('aria-label', 'Clear ' + String(item.key || ''));
   clear.append(clearIcon, clearLabel);
 
   const actions = document.createElement('div');
@@ -1104,13 +1172,11 @@ refresh();
 
 
 def env_name() -> str:
-    """Return the account store name.  Never a full user path."""
+    """Return the global secret store name.  Never a full user path."""
     try:
-        from core import account
-
-        return account.paths().name
+        return secret_store.env_path().name
     except Exception:
-        return "accounts.json"
+        return ".env"
 
 
 async def _json_object(request) -> dict:

@@ -443,7 +443,7 @@ async def test_secrets_get_contains_no_value(env):
     data = json.loads(response.text)
     assert response.status == 200
     assert set(data) == {"keys", "env_path"}
-    assert data["env_path"] == "accounts.json"
+    assert data["env_path"] == ".env"
     states = {item["key"]: item["state"] for item in data["keys"]}
     assert set(states) == set(secret_store.SECRET_KEYS) - set(
         secret_store.ACCOUNT_KEYS
