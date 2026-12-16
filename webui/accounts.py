@@ -689,12 +689,14 @@ function render(data, forceRows){
 
   if(pollErrorEl) pollErrorEl.textContent = '';
   pollToastShown = false;
+  let deletedFocusRestore = false;
   if(editing && !profiles.some(function(item){ return item.name === editing; })){
     const wasDirty = formDirty;
     const goneName = editing;
     resetForm();
     hideModal(false);
     forceRows = true;
+    deletedFocusRestore = true;
     if(wasDirty) toast('Account ' + goneName + ' was removed. Your edits were closed.', 'warn');
   }
   const focusInsideRows = rowsBody.contains(document.activeElement);
@@ -733,6 +735,7 @@ function render(data, forceRows){
     });
   }
   }
+  if(deletedFocusRestore) restoreOpenerFocus();
 
   const running = Number(data && data.running) || 0;
   const enabled = profiles.filter(function(item){
@@ -753,9 +756,13 @@ function render(data, forceRows){
 }
 
 let queuedForceRefresh = false;
+let forceWaiters = [];
 async function refresh(forceRows){
   if(busy){
-    if(forceRows) queuedForceRefresh = true;
+    if(forceRows){
+      queuedForceRefresh = true;
+      return new Promise(function(resolve){ forceWaiters.push(resolve); });
+    }
     return;
   }
   if(document.hidden) return;
@@ -770,10 +777,13 @@ async function refresh(forceRows){
     }
   }finally{
     busy = false;
+    const waiters = forceWaiters;
+    forceWaiters = [];
     if(queuedForceRefresh){
       queuedForceRefresh = false;
-      refresh(true);
+      await refresh(true);
     }
+    waiters.forEach(function(resolve){ resolve(); });
   }
 }
 
