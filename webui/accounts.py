@@ -348,15 +348,22 @@ async def handle_stop(request, dashboard=None) -> web.Response:
 _BODY = """\
 <style>
 .ac-actions{display:flex;flex-wrap:wrap;gap:6px}
-.form-actions .btn[hidden]{display:none}
 .ac-error{min-height:1em;margin:0}
-.ac-warn{
-  margin:0;font-size:0.82rem;line-height:1.55;color:var(--amber);
-}
-.ac-help{
-  margin:12px 0 0;font-size:0.82rem;line-height:1.55;color:var(--ink-dim);
-}
 #sc-rows{grid-template-columns:repeat(auto-fill,minmax(260px,1fr))}
+.ac-modal-overlay{
+  position:fixed;inset:0;z-index:400;background:rgba(5,6,10,0.66);
+  display:flex;align-items:flex-start;justify-content:center;
+  padding:24px 16px;overflow-y:auto;
+}
+.ac-modal-overlay[hidden]{display:none}
+.ac-modal{width:min(680px,100%);padding:20px}
+.ac-modal-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:12px}
+.ac-modal-title{margin:0}
+.ac-close{min-width:40px;min-height:40px}
+.ac-empty-actions{margin-top:12px}
+.ac-modal .input[readonly]{opacity:0.65}
+#toast{z-index:500}
+.confirm-overlay{z-index:450}
 </style>
 <div class="page-head">
   <div>
@@ -366,6 +373,7 @@ _BODY = """\
   <div class="page-actions">
     <span class="status-pill waiting" id="ac-pill">idle</span>
     <span class="as-of" id="ac-meta">not read yet</span>
+    <button class="btn btn-primary" id="ac-add" type="button">+ Add account</button>
   </div>
 </div>
 
@@ -396,93 +404,11 @@ _BODY = """\
     </table></div>
   </section>
 
-  <section class="card col-7">
-    <div class="card-head">
-      <div>
-        <div class="card-label" id="ac-form-title">Add account</div>
-        <div class="card-sub">A blank token field keeps the stored token. The page never shows a token again.</div>
-      </div>
-    </div>
-    <form id="ac-form" autocomplete="off">
-      <div class="form-grid">
-        <div class="field">
-          <label class="field-label" for="ac-name">Name</label>
-          <input class="input" id="ac-name" name="name" type="text" maxlength="32"
-                 placeholder="main" required>
-          <small>Lowercase, no spaces.</small>
-        </div>
-        <div class="field">
-          <label class="field-label" for="ac-token">Token</label>
-          <input class="input" id="ac-token" name="token" type="password"
-                 placeholder="paste the account token">
-          <small>Stored in accounts.json.</small>
-        </div>
-        <div class="field">
-          <label class="field-label" for="ac-pray">Pray token</label>
-          <input class="input" id="ac-pray" name="pray_token" type="password"
-                 placeholder="optional, blank keeps the stored one">
-          <small>Starts praybot.py with the account.</small>
-        </div>
-        <label class="field switch-field">
-          <span class="field-label">Clear pray token</span>
-          <input id="ac-pray-clear" type="checkbox">
-          <small>Remove the stored pray token on save.</small>
-        </label>
-        <div class="field">
-          <label class="field-label" for="ac-channel">Channel ID</label>
-          <input class="input" id="ac-channel" name="channel_id" type="number"
-                 min="1" step="1" placeholder="123456789012345678">
-          <small>Main automation channel.</small>
-        </div>
-        <div class="field">
-          <label class="field-label" for="ac-port">Dashboard port</label>
-          <input class="input" id="ac-port" name="dashboard_port" type="number"
-                 min="1024" max="65535" step="1" placeholder="8081">
-          <small>From 1024 to 65535. Each account needs its own.</small>
-        </div>
-        <div class="field">
-          <label class="field-label" for="ac-proxy">Proxy</label>
-          <input class="input" id="ac-proxy" name="proxy" type="text"
-                 placeholder="socks5://127.0.0.1:9050">
-          <small id="ac-proxy-hint">Blank keeps the stored proxy when you edit. Blank uses no proxy for a new account.</small>
-        </div>
-        <label class="field switch-field">
-          <span class="field-label">Clear proxy</span>
-          <input id="ac-proxy-clear" type="checkbox">
-          <small>Remove the stored proxy on save.</small>
-        </label>
-        <div class="field">
-          <label class="field-label" for="ac-note">Note</label>
-          <input class="input" id="ac-note" name="note" type="text"
-                 maxlength="200" placeholder="optional">
-          <small>Shown on this page only.</small>
-        </div>
-        <label class="field switch-field">
-          <span class="field-label">Enabled</span>
-          <input id="ac-enabled" type="checkbox" checked>
-          <small>A disabled profile cannot start.</small>
-        </label>
-      </div>
-    </form>
-  </section>
-
-  <section class="card col-5">
-    <div class="card-head">
-      <div>
-        <div class="card-label">risk</div>
-        <div class="card-sub">A selfbot breaks the Discord Terms of Service.</div>
-      </div>
-    </div>
-    <p class="ac-warn">More accounts raise the ban risk. Keep each account in a separate server. Use one token per profile and never share a token.</p>
-    <p class="ac-help">The supervisor starts and stops each process. A stopped process keeps its last exit code. Delete removes the profile and stops the process.</p>
-    <p class="ac-help">The page reads each token as set or unset. A saved token is never sent back to the browser.</p>
-  </section>
-
   <section class="card col-12">
     <div class="card-head">
       <div>
-        <div class="card-label">secrets</div>
-        <div class="card-sub">Account keys are saved with your account. Other values stay in the server environment. Type a new value, then Save. Clear empties the key. A value is never sent back to this page. A restart may be needed before the bot reads a new value.</div>
+        <div class="card-label">server secrets</div>
+        <div class="card-sub">TOKEN, PRAY_TOKEN and CHANNEL_ID belong to a profile. Use Add account or Edit for those values. Global keys stay in the server environment. Type a new value, then Save. Clear empties the key. A value is never sent back to this page. A restart may be needed before the bot reads a new value.</div>
       </div>
       <div class="page-actions">
         <span class="badge live" id="sc-live">polling</span>
@@ -496,11 +422,83 @@ _BODY = """\
     <div class="form-grid" id="sc-rows"></div>
     <p class="form-note" id="sc-error"></p>
   </section>
+</div>
 
-  <div class="card col-12 form-actions" style="margin-top:0">
-    <button class="btn btn-primary" id="ac-save" type="submit" form="ac-form">Save account</button>
-    <button class="btn btn-ghost" id="ac-cancel" type="button" hidden>Cancel</button>
-    <span class="form-note err ac-error" id="ac-error"></span>
+<div class="ac-modal-overlay" id="ac-modal" hidden>
+  <div class="card ac-modal" role="dialog" aria-modal="true" aria-labelledby="ac-form-title" aria-describedby="ac-form-sub">
+    <div class="ac-modal-head">
+      <div>
+        <h2 class="card-label ac-modal-title" id="ac-form-title">Add account</h2>
+        <div class="card-sub" id="ac-form-sub">Fill in the token, channel and port. The page never shows a token again.</div>
+      </div>
+      <button class="btn btn-ghost btn-sm ac-close" id="ac-close" type="button" aria-label="Close dialog">&times;</button>
+    </div>
+    <form id="ac-form" autocomplete="off">
+      <div class="form-grid">
+        <div class="field">
+          <label class="field-label" for="ac-name">Name</label>
+          <input class="input" id="ac-name" name="name" type="text" maxlength="32"
+                 placeholder="e.g. main" required aria-describedby="ac-name-hint">
+          <small id="ac-name-hint">Lowercase, no spaces.</small>
+        </div>
+        <div class="field">
+          <label class="field-label" for="ac-token">Token</label>
+          <input class="input" id="ac-token" name="token" type="password"
+                 placeholder="paste the account token" aria-describedby="ac-token-hint">
+          <small id="ac-token-hint">Stored in accounts.json.</small>
+        </div>
+        <div class="field">
+          <label class="field-label" for="ac-pray">Pray token</label>
+          <input class="input" id="ac-pray" name="pray_token" type="password"
+                 placeholder="optional" aria-describedby="ac-pray-hint">
+          <small id="ac-pray-hint">Starts praybot.py with the account.</small>
+        </div>
+        <label class="field switch-field" id="ac-pray-clear-field" hidden>
+          <span class="field-label">Clear pray token</span>
+          <input id="ac-pray-clear" type="checkbox" aria-describedby="ac-pray-clear-hint">
+          <small id="ac-pray-clear-hint">Remove the stored pray token on save. It discards a typed pray token.</small>
+        </label>
+        <div class="field">
+          <label class="field-label" for="ac-channel">Channel ID</label>
+          <input class="input" id="ac-channel" name="channel_id" type="number"
+                 min="1" step="1" placeholder="e.g. 123456789012345678" aria-describedby="ac-channel-hint">
+          <small id="ac-channel-hint">Main automation channel.</small>
+        </div>
+        <div class="field">
+          <label class="field-label" for="ac-port">Dashboard port</label>
+          <input class="input" id="ac-port" name="dashboard_port" type="number"
+                 min="1024" max="65535" step="1" placeholder="e.g. 8081" aria-describedby="ac-port-hint">
+          <small id="ac-port-hint">From 1024 to 65535. Each account needs its own.</small>
+        </div>
+        <div class="field">
+          <label class="field-label" for="ac-proxy">Proxy</label>
+          <input class="input" id="ac-proxy" name="proxy" type="text"
+                 placeholder="e.g. socks5://127.0.0.1:9050" aria-describedby="ac-proxy-hint">
+          <small id="ac-proxy-hint">Blank uses no proxy for a new account.</small>
+        </div>
+        <label class="field switch-field" id="ac-proxy-clear-field" hidden>
+          <span class="field-label">Clear proxy</span>
+          <input id="ac-proxy-clear" type="checkbox" aria-describedby="ac-proxy-clear-hint">
+          <small id="ac-proxy-clear-hint">Remove the stored proxy on save. It discards a typed proxy.</small>
+        </label>
+        <div class="field">
+          <label class="field-label" for="ac-note">Note</label>
+          <input class="input" id="ac-note" name="note" type="text"
+                 maxlength="200" placeholder="optional" aria-describedby="ac-note-hint">
+          <small id="ac-note-hint">Shown in the Edit dialog only.</small>
+        </div>
+        <label class="field switch-field">
+          <span class="field-label">Enabled</span>
+          <input id="ac-enabled" type="checkbox" checked aria-describedby="ac-enabled-hint">
+          <small id="ac-enabled-hint">A disabled profile cannot start.</small>
+        </label>
+      </div>
+    </form>
+    <div class="form-actions">
+      <button class="btn btn-primary" id="ac-save" type="submit" form="ac-form">Save account</button>
+      <button class="btn btn-ghost" id="ac-cancel" type="button">Cancel</button>
+      <span class="form-note err ac-error" id="ac-error" role="alert"></span>
+    </div>
   </div>
 </div>
 """
@@ -526,6 +524,9 @@ const noteEl = document.getElementById('ac-note');
 const enabledEl = document.getElementById('ac-enabled');
 const saveBtn = document.getElementById('ac-save');
 const cancelBtn = document.getElementById('ac-cancel');
+const addBtn = document.getElementById('ac-add');
+const closeBtn = document.getElementById('ac-close');
+const modal = document.getElementById('ac-modal');
 const errorEl = document.getElementById('ac-error');
 const metaEl = document.getElementById('ac-meta');
 const pill = document.getElementById('ac-pill');
@@ -535,6 +536,11 @@ const enabledCountEl = document.getElementById('ac-enabled-count');
 const exitedEl = document.getElementById('ac-exited');
 const pollErrorEl = document.getElementById('ac-poll-error');
 const proxyHintEl = document.getElementById('ac-proxy-hint');
+const formSubEl = document.getElementById('ac-form-sub');
+const nameHintEl = document.getElementById('ac-name-hint');
+const prayHintEl = document.getElementById('ac-pray-hint');
+const prayClearField = document.getElementById('ac-pray-clear-field');
+const proxyClearField = document.getElementById('ac-proxy-clear-field');
 
 const DASH = '\u2014';
 const REFRESH_MS = __REFRESH_MS__;
@@ -544,9 +550,74 @@ let busy = false;
 let actionBusy = false;
 let formDirty = false;
 let pollToastShown = false;
+let lastOpener = null;
+let submitting = false;
 
 function setText(el, value){
   if(el) el.textContent = (value == null || value === '') ? DASH : String(value);
+}
+
+function restoreOpenerFocus(){
+  let target = lastOpener;
+  if(target && target.dataset && target.dataset.action && target.dataset.name){
+    const fresh = Array.from(rowsBody.querySelectorAll('button[data-action]')).find(
+      function(el){
+        return el.dataset.action === target.dataset.action
+          && el.dataset.name === target.dataset.name;
+      }
+    );
+    if(fresh) target = fresh;
+  }
+  if(!target || !target.isConnected) target = addBtn;
+  if(target && target.focus) target.focus({preventScroll: true});
+}
+
+function setBackgroundInert(on){
+  const page = document.getElementById('page');
+  const regions = [];
+  const header = document.getElementById('header');
+  const foot = document.getElementById('page-foot');
+  if(header) regions.push(header);
+  if(foot) regions.push(foot);
+  if(page){
+    Array.from(page.children).forEach(function(el){
+      if(el.id !== 'ac-modal') regions.push(el);
+    });
+  }
+  regions.forEach(function(el){ el.inert = on; });
+}
+
+function hideModal(restoreFocus){
+  if(!modal) return;
+  modal.hidden = true;
+  document.body.style.overflow = '';
+  setBackgroundInert(false);
+  if(restoreFocus !== false) restoreOpenerFocus();
+}
+
+function openModal(opener){
+  if(!modal || submitting) return;
+  lastOpener = opener || document.activeElement;
+  modal.hidden = false;
+  document.body.style.overflow = 'hidden';
+  setBackgroundInert(true);
+  (editing ? tokenEl : nameEl).focus();
+}
+
+let closingModal = false;
+async function closeModal(){
+  if(!modal || modal.hidden || submitting || closingModal) return;
+  if(formDirty){
+    closingModal = true;
+    try{
+      if(!(await window.confirmDialog('Discard your changes?', 'Discard'))) return;
+    }finally{
+      closingModal = false;
+    }
+    if(submitting) return;
+  }
+  resetForm();
+  hideModal();
 }
 
 function cell(value){
@@ -555,10 +626,10 @@ function cell(value){
   return td;
 }
 
-function actionButton(label, action, name, disabled){
+function actionButton(label, action, name, disabled, danger){
   const btn = document.createElement('button');
   btn.type = 'button';
-  btn.className = 'btn btn-sm';
+  btn.className = 'btn btn-sm' + (danger ? ' btn-danger' : '');
   btn.textContent = label;
   btn.dataset.action = action;
   btn.dataset.name = name;
@@ -603,12 +674,12 @@ function buildRow(profile, state){
   ));
   actions.appendChild(actionButton('Stop', 'stop', profile.name, !running));
   actions.appendChild(actionButton('Edit', 'edit', profile.name, false));
-  actions.appendChild(actionButton('Delete', 'delete', profile.name, false));
+  actions.appendChild(actionButton('Delete', 'delete', profile.name, false, true));
   tr.appendChild(actions);
   return tr;
 }
 
-function render(data){
+function render(data, forceRows){
   profiles = Array.isArray(data && data.profiles) ? data.profiles : [];
   const status = Array.isArray(data && data.status) ? data.status : [];
   const byName = new Map();
@@ -618,8 +689,19 @@ function render(data){
 
   if(pollErrorEl) pollErrorEl.textContent = '';
   pollToastShown = false;
+  let deletedFocusRestore = false;
+  if(editing && !profiles.some(function(item){ return item.name === editing; })){
+    const wasDirty = formDirty;
+    const goneName = editing;
+    resetForm();
+    hideModal(false);
+    forceRows = true;
+    deletedFocusRestore = true;
+    if(wasDirty) toast('Account ' + goneName + ' was removed. Your edits were closed.', 'warn');
+  }
   const focusInsideRows = rowsBody.contains(document.activeElement);
-  if(!focusInsideRows){
+  const modalOpen = modal && !modal.hidden;
+  if(!modalOpen && (!focusInsideRows || forceRows)){
   rowsBody.textContent = '';
   if(!profiles.length){
     const tr = document.createElement('tr');
@@ -630,7 +712,19 @@ function render(data){
     const title = document.createElement('div');
     title.className = 'empty-title';
     title.textContent = 'No accounts yet';
-    empty.append(title, document.createTextNode('Add one with the form below.'));
+    empty.append(title, document.createTextNode('Add your first account to get started.'));
+    const emptyActions = document.createElement('div');
+    emptyActions.className = 'ac-actions ac-empty-actions';
+    const addFirst = document.createElement('button');
+    addFirst.type = 'button';
+    addFirst.className = 'btn btn-primary btn-sm';
+    addFirst.textContent = 'Add account';
+    addFirst.addEventListener('click', function(){
+      resetForm();
+      openModal(addFirst);
+    });
+    emptyActions.appendChild(addFirst);
+    empty.appendChild(emptyActions);
     td.appendChild(empty);
     tr.appendChild(td);
     rowsBody.appendChild(tr);
@@ -641,10 +735,7 @@ function render(data){
     });
   }
   }
-
-  if(editing && !profiles.some(function(item){ return item.name === editing; })){
-    resetForm();
-  }
+  if(deletedFocusRestore) restoreOpenerFocus();
 
   const running = Number(data && data.running) || 0;
   const enabled = profiles.filter(function(item){
@@ -664,11 +755,20 @@ function render(data){
   setText(metaEl, 'updated ' + new Date().toLocaleTimeString([], {hour12: false}));
 }
 
-async function refresh(){
-  if(busy || document.hidden) return;
+let queuedForceRefresh = false;
+let forceWaiters = [];
+async function refresh(forceRows){
+  if(busy){
+    if(forceRows){
+      queuedForceRefresh = true;
+      return new Promise(function(resolve){ forceWaiters.push(resolve); });
+    }
+    return;
+  }
+  if(document.hidden) return;
   busy = true;
   try{
-    render(await api('/api/accounts'));
+    render(await api('/api/accounts'), forceRows);
   }catch(e){
     if(pollErrorEl) pollErrorEl.textContent = 'Could not read accounts: ' + e.message;
     if(!pollToastShown){
@@ -677,6 +777,13 @@ async function refresh(){
     }
   }finally{
     busy = false;
+    const waiters = forceWaiters;
+    forceWaiters = [];
+    if(queuedForceRefresh){
+      queuedForceRefresh = false;
+      await refresh(true);
+    }
+    waiters.forEach(function(resolve){ resolve(); });
   }
 }
 
@@ -710,7 +817,7 @@ async function removeAccount(name, btn){
   try{
     await api('/api/accounts/' + encodeURIComponent(name), {method: 'DELETE'});
     toast('Deleted ' + name, 'ok');
-    if(editing === name) resetForm();
+    if(editing === name){ resetForm(); hideModal(); }
     await refresh();
   }catch(e){
     toast(e.message, 'error');
@@ -720,44 +827,68 @@ async function removeAccount(name, btn){
   }
 }
 
-function startEdit(name){
+function startEdit(name, opener){
   const profile = profiles.find(function(item){ return item.name === name; });
   if(!profile) return;
   editing = profile.name;
   nameEl.value = profile.name;
-  nameEl.disabled = true;
+  nameEl.readOnly = true;
   tokenEl.value = '';
   tokenEl.placeholder = 'leave blank to keep the stored token';
+  tokenEl.required = false;
   prayEl.value = '';
-  prayEl.placeholder = 'leave blank to keep the stored pray token';
+  prayEl.placeholder = profile.pray_token === 'set'
+    ? 'leave blank to keep the stored pray token'
+    : 'optional, no stored pray token';
+  if(prayHintEl) prayHintEl.textContent = profile.pray_token === 'set'
+    ? 'A stored pray token exists. Blank keeps it. Starts praybot.py with the account.'
+    : 'No stored pray token. Starts praybot.py with the account.';
+  prayEl.disabled = false;
   prayClearEl.checked = false;
+  if(prayClearField) prayClearField.hidden = false;
   proxyClearEl.checked = false;
+  proxyEl.disabled = false;
+  if(proxyClearField) proxyClearField.hidden = false;
   channelEl.value = profile.channel_id == null ? '' : String(profile.channel_id);
+  channelEl.required = false;
   portEl.value = profile.dashboard_port == null
     ? '' : String(profile.dashboard_port);
+  portEl.required = false;
   proxyEl.value = '';
   if(proxyHintEl) proxyHintEl.textContent = profile.proxy ? 'Leave blank to keep the stored proxy.' : 'Blank uses no proxy.';
   formDirty = false;
   noteEl.value = profile.note || '';
   enabledEl.checked = !!profile.enabled;
   formTitle.textContent = 'Edit ' + profile.name;
-  cancelBtn.hidden = false;
+  if(nameHintEl) nameHintEl.textContent = 'The name cannot change after creation.';
+  if(formSubEl) formSubEl.textContent = 'A blank token field keeps the stored token. The page never shows a token again.';
+  saveBtn.textContent = 'Save changes';
   errorEl.textContent = '';
-  form.scrollIntoView({behavior: 'smooth', block: 'nearest'});
+  openModal(opener);
 }
 
 function resetForm(){
   editing = null;
   formDirty = false;
-  if(proxyHintEl) proxyHintEl.textContent = 'Blank keeps the stored proxy when you edit. Blank uses no proxy for a new account.';
+  if(proxyHintEl) proxyHintEl.textContent = 'Blank uses no proxy for a new account.';
   form.reset();
-  nameEl.disabled = false;
+  nameEl.readOnly = false;
   tokenEl.placeholder = 'paste the account token';
-  prayEl.placeholder = 'optional, blank keeps the stored one';
+  tokenEl.required = true;
+  prayEl.placeholder = 'optional';
+  if(prayHintEl) prayHintEl.textContent = 'Starts praybot.py with the account.';
+  prayEl.disabled = false;
   prayClearEl.checked = false;
+  if(prayClearField) prayClearField.hidden = true;
   proxyClearEl.checked = false;
+  proxyEl.disabled = false;
+  if(proxyClearField) proxyClearField.hidden = true;
+  channelEl.required = true;
+  portEl.required = true;
   formTitle.textContent = 'Add account';
-  cancelBtn.hidden = true;
+  if(nameHintEl) nameHintEl.textContent = 'Lowercase, no spaces.';
+  if(formSubEl) formSubEl.textContent = 'Fill in the token, channel and port. The page never shows a token again.';
+  saveBtn.textContent = 'Save account';
   errorEl.textContent = '';
 }
 
@@ -770,12 +901,13 @@ rowsBody.addEventListener('click', function(ev){
   const name = btn.dataset.name || '';
   if(action === 'start') act(name, 'start', 'Started', btn);
   else if(action === 'stop') act(name, 'stop', 'Stopped', btn);
-  else if(action === 'edit') startEdit(name);
+  else if(action === 'edit') startEdit(name, btn);
   else if(action === 'delete') removeAccount(name, btn);
 });
 
 form.addEventListener('submit', async function(ev){
   ev.preventDefault();
+  if(submitting) return;
   errorEl.textContent = '';
   const payload = {
     name: nameEl.value.trim(),
@@ -789,7 +921,15 @@ form.addEventListener('submit', async function(ev){
     enabled: !!enabledEl.checked,
     note: noteEl.value.trim()
   };
+  submitting = true;
   saveBtn.disabled = true;
+  cancelBtn.disabled = true;
+  if(closeBtn) closeBtn.disabled = true;
+  const liveInputs = Array.from(form.querySelectorAll('input, select, textarea')).filter(
+    function(el){ return !el.disabled; }
+  );
+  liveInputs.forEach(function(el){ el.disabled = true; });
+  let pendingFocus = null;
   try{
     const data = await api('/api/accounts', {
       method: 'POST',
@@ -799,22 +939,78 @@ form.addEventListener('submit', async function(ev){
     const saved = (data && data.profile && data.profile.name) || payload.name;
     toast('Saved ' + saved, 'ok');
     resetForm();
-    await refresh();
+    hideModal(false);
+    await refresh(true);
+    restoreOpenerFocus();
   }catch(e){
     errorEl.textContent = e.message;
     toast(e.message, 'error');
+    const msg = String(e.message || '').toLowerCase();
+    pendingFocus = msg.indexOf('proxy') !== -1 ? proxyEl
+      : msg.indexOf('pray') !== -1 ? prayEl
+      : msg.indexOf('channel') !== -1 ? channelEl
+      : msg.indexOf('port') !== -1 ? portEl
+      : msg.indexOf('name') !== -1 ? nameEl
+      : tokenEl;
   }finally{
+    submitting = false;
     saveBtn.disabled = false;
+    cancelBtn.disabled = false;
+    if(closeBtn) closeBtn.disabled = false;
+    liveInputs.forEach(function(el){ el.disabled = false; });
+    if(pendingFocus && !pendingFocus.disabled) pendingFocus.focus();
   }
 });
 
 form.addEventListener('input', function(){ formDirty = true; });
 form.addEventListener('change', function(){ formDirty = true; });
+prayClearEl.addEventListener('change', function(){ prayEl.disabled = !!prayClearEl.checked; });
+proxyClearEl.addEventListener('change', function(){ proxyEl.disabled = !!proxyClearEl.checked; });
 window.addEventListener('beforeunload', function(ev){
   if(formDirty){ ev.preventDefault(); ev.returnValue = ''; }
 });
 
-cancelBtn.addEventListener('click', resetForm);
+if(addBtn){
+  addBtn.addEventListener('click', function(){
+    resetForm();
+    openModal(addBtn);
+  });
+}
+if(closeBtn) closeBtn.addEventListener('click', function(){ closeModal(); });
+cancelBtn.addEventListener('click', function(){ closeModal(); });
+if(modal){
+  modal.addEventListener('click', function(ev){
+    if(ev.target === modal) closeModal();
+  });
+}
+document.addEventListener('keydown', function(ev){
+  if(!modal || modal.hidden) return;
+  if(ev.target && ev.target.closest && ev.target.closest('#confirm-overlay')) return;
+  if(document.getElementById('confirm-overlay')) return;
+  if(ev.key === 'Escape'){
+    ev.preventDefault();
+    closeModal();
+    return;
+  }
+  if(ev.key !== 'Tab') return;
+  const focusable = Array.from(
+    modal.querySelectorAll('button, input, select, [tabindex]')
+  ).filter(function(el){ return !el.disabled && el.offsetParent !== null; });
+  if(!focusable.length) return;
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+  const active = document.activeElement;
+  if(!modal.contains(active)){
+    ev.preventDefault();
+    (ev.shiftKey ? last : first).focus();
+  }else if(ev.shiftKey && active === first){
+    ev.preventDefault();
+    last.focus();
+  }else if(!ev.shiftKey && active === last){
+    ev.preventDefault();
+    first.focus();
+  }
+});
 
 document.addEventListener('visibilitychange', function(){
   if(!document.hidden) refresh();
@@ -890,6 +1086,7 @@ function buildRow(item){
   input.autocomplete = 'new-password';
   input.spellcheck = false;
   input.placeholder = 'new value';
+  input.setAttribute('aria-label', String(item.key || '') + ' value');
 
   const save = document.createElement('button');
   save.type = 'button';
@@ -899,6 +1096,7 @@ function buildRow(item){
   const saveLabel = document.createElement('span');
   saveLabel.className = 'btn-label';
   saveLabel.textContent = 'Save';
+  save.setAttribute('aria-label', 'Save ' + String(item.key || ''));
   save.append(saveIcon, saveLabel);
 
   const clear = document.createElement('button');
@@ -909,6 +1107,7 @@ function buildRow(item){
   const clearLabel = document.createElement('span');
   clearLabel.className = 'btn-label';
   clearLabel.textContent = 'Clear';
+  clear.setAttribute('aria-label', 'Clear ' + String(item.key || ''));
   clear.append(clearIcon, clearLabel);
 
   const actions = document.createElement('div');
@@ -1039,13 +1238,11 @@ refresh();
 
 
 def env_name() -> str:
-    """Return the account store name.  Never a full user path."""
+    """Return the global secret store name.  Never a full user path."""
     try:
-        from core import account
-
-        return account.paths().name
+        return secret_store.env_path().name
     except Exception:
-        return "accounts.json"
+        return ".env"
 
 
 async def _json_object(request) -> dict:
@@ -1056,8 +1253,15 @@ async def _json_object(request) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+def _account_key_response(key) -> web.Response | None:
+    """Return a 400 response for an account key, or None for a global key."""
+    if isinstance(key, str) and key in secret_store.ACCOUNT_KEYS:
+        return _bad("Account keys belong to a profile. Use Add account or Edit instead.")
+    return None
+
+
 async def handle_secrets_list(request, dashboard=None) -> web.Response:
-    """GET /api/secrets — the key names and their state, never a value."""
+    """GET /api/secrets — global key names and their state, never a value."""
     try:
         states = secret_store.status()
     except Exception:
@@ -1068,15 +1272,19 @@ async def handle_secrets_list(request, dashboard=None) -> web.Response:
     keys = [
         {"key": key, "state": states.get(key, "unset")}
         for key in secret_store.SECRET_KEYS
+        if key not in secret_store.ACCOUNT_KEYS
     ]
     return web.json_response({"keys": keys, "env_path": env_name()})
 
 
 async def handle_secrets_set(request, dashboard=None) -> web.Response:
-    """POST /api/secrets — save one secret."""
+    """POST /api/secrets — save one global secret."""
     data = await _json_object(request)
     key = data.get("key")
     value = data.get("value")
+    rejected = _account_key_response(key)
+    if rejected is not None:
+        return rejected
     if not isinstance(key, str) or not key:
         return _bad("key must be a secret name")
     if not isinstance(value, str):
@@ -1094,9 +1302,12 @@ async def handle_secrets_set(request, dashboard=None) -> web.Response:
 
 
 async def handle_secrets_clear(request, dashboard=None) -> web.Response:
-    """POST /api/secrets/clear — empty one secret."""
+    """POST /api/secrets/clear — empty one global secret."""
     data = await _json_object(request)
     key = data.get("key")
+    rejected = _account_key_response(key)
+    if rejected is not None:
+        return rejected
     if not isinstance(key, str) or not key:
         return _bad("key must be a secret name")
     try:

@@ -443,9 +443,11 @@ async def test_secrets_get_contains_no_value(env):
     data = json.loads(response.text)
     assert response.status == 200
     assert set(data) == {"keys", "env_path"}
-    assert data["env_path"] == "accounts.json"
+    assert data["env_path"] == ".env"
     states = {item["key"]: item["state"] for item in data["keys"]}
-    assert set(states) == set(secret_store.SECRET_KEYS)
+    assert set(states) == set(secret_store.SECRET_KEYS) - set(
+        secret_store.ACCOUNT_KEYS
+    )
     assert set(states.values()) <= {"set", "unset"}
     for secret in ("old-token", "from-process", "abc123"):
         assert secret not in response.text
@@ -492,16 +494,39 @@ async def test_secrets_post_sets_a_value(env):
 
 @pytest.mark.asyncio
 async def test_secrets_post_clears_a_value(env):
-    _path, environ = env
-    secret_store.set_value("TOKEN", "profile-token")
+    path, environ = env
+    secret_store.set_value("DASHBOARD_PASSWORD", "pw-to-clear")
 
-    response = await secrets_page.handle_secrets_clear(FakeRequest({"key": "TOKEN"}))
+    response = await secrets_page.handle_secrets_clear(
+        FakeRequest({"key": "DASHBOARD_PASSWORD"})
+    )
 
     assert response.status == 200
     assert json.loads(response.text) == {"ok": True, "state": "unset"}
-    assert account.primary_values()["TOKEN"] == ""
-    assert secret_store.status()["TOKEN"] == "unset"
-    assert "TOKEN" not in environ
+    assert "DASHBOARD_PASSWORD=" in path.read_text(encoding="utf-8")
+    assert "pw-to-clear" not in path.read_text(encoding="utf-8")
+    assert secret_store.status()["DASHBOARD_PASSWORD"] == "unset"
+    assert "DASHBOARD_PASSWORD" not in environ
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("key", ["TOKEN", "PRAY_TOKEN", "CHANNEL_ID"])
+async def test_secrets_post_rejects_an_account_key(env, key):
+    response = await secrets_page.handle_secrets_set(
+        FakeRequest({"key": key, "value": "some-value"})
+    )
+
+    assert response.status == 400
+    assert "profile" in json.loads(response.text)["error"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("key", ["TOKEN", "PRAY_TOKEN", "CHANNEL_ID"])
+async def test_secrets_clear_rejects_an_account_key(env, key):
+    response = await secrets_page.handle_secrets_clear(FakeRequest({"key": key}))
+
+    assert response.status == 400
+    assert "profile" in json.loads(response.text)["error"]
 
 
 @pytest.mark.asyncio

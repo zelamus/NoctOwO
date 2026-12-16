@@ -9,6 +9,7 @@ a secret.
 from __future__ import annotations
 
 import json
+import socket
 
 import pytest
 
@@ -203,6 +204,104 @@ async def test_start_failure_returns_fixed_text(monkeypatch):
     data = json.loads(response.text)
     assert data["error"] == "could not start the account"
     assert "secret" not in response.text
+
+
+def test_page_has_an_add_account_button_that_opens_a_popup():
+    assert 'id="ac-add"' in page._BODY
+    assert "+ Add account" in page._BODY
+    assert 'id="ac-modal" hidden' in page._BODY
+    assert 'role="dialog"' in page._BODY
+    assert 'aria-modal="true"' in page._BODY
+    assert 'aria-labelledby="ac-form-title"' in page._BODY
+    assert "openModal" in page._SCRIPT
+    assert "closeModal" in page._SCRIPT
+
+
+def test_page_has_no_risk_card():
+    assert "More accounts raise the ban risk" not in page._BODY
+    assert ">risk<" not in page._BODY
+    assert "ac-warn" not in page._BODY
+
+
+def test_page_secrets_card_points_account_keys_to_profiles():
+    assert "belong to a profile" in page._BODY
+    assert "server secrets" in page._BODY
+
+
+@pytest.mark.asyncio
+async def test_add_popup_opens_focuses_and_closes(monkeypatch):
+    """The Add popup opens with focus and closes clean or after discard."""
+    pytest.importorskip("playwright.async_api")
+    from playwright.async_api import async_playwright
+
+    import cogs.dashboard as dash
+    from tests.conftest import wait_listening
+
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    monkeypatch.setattr(dash, "DASHBOARD_PORT", port)
+    site = dash.DashboardServer(require_setup=True)
+    await site.start()
+    pw = None
+    browser = None
+    try:
+        await wait_listening(port)
+        try:
+            pw = await async_playwright().start()
+            browser = await pw.chromium.launch()
+        except Exception:
+            pytest.skip("chromium is not available")
+        page = await browser.new_page()
+        await page.goto(f"http://127.0.0.1:{port}/p/accounts")
+        await page.wait_for_selector("#ac-add")
+        assert await page.evaluate("document.getElementById('ac-modal').hidden")
+        await page.click("#ac-add")
+        await page.wait_for_selector("#ac-modal:not([hidden])")
+        assert await page.evaluate("document.activeElement.id") == "ac-name"
+        assert await page.evaluate(
+            "document.getElementById('ac-pray-clear-field').hidden"
+        )
+        await page.evaluate(
+            """() => {
+              const els = Array.from(
+                document.getElementById('ac-modal').querySelectorAll('button, input')
+              ).filter((el) => !el.disabled && el.offsetParent !== null);
+              els[els.length - 1].focus();
+            }"""
+        )
+        await page.keyboard.press("Tab")
+        assert await page.evaluate(
+            "document.getElementById('ac-modal').contains(document.activeElement)"
+        )
+        await page.keyboard.press("Escape")
+        await page.wait_for_function("document.getElementById('ac-modal').hidden")
+        assert await page.evaluate("document.activeElement.id") == "ac-add"
+        await page.click("#ac-add")
+        await page.wait_for_selector("#ac-modal:not([hidden])")
+        await page.fill("#ac-name", "draft1")
+        await page.keyboard.press("Escape")
+        await page.wait_for_selector("#confirm-overlay .btn-primary")
+        await page.keyboard.press("Tab")
+        assert await page.evaluate(
+            "document.getElementById('confirm-overlay').contains(document.activeElement)"
+        )
+        await page.keyboard.press("Escape")
+        await page.wait_for_function("!document.getElementById('confirm-overlay')")
+        assert not await page.evaluate(
+            "document.getElementById('ac-modal').hidden"
+        )
+        await page.keyboard.press("Escape")
+        await page.wait_for_selector("#confirm-overlay .btn-primary")
+        await page.click("#confirm-overlay .btn-primary")
+        await page.wait_for_function("document.getElementById('ac-modal').hidden")
+    finally:
+        if browser is not None:
+            await browser.close()
+        if pw is not None:
+            await pw.stop()
+        await site.stop()
 
 
 @pytest.mark.asyncio
