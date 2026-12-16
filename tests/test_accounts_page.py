@@ -263,11 +263,35 @@ async def test_add_popup_opens_focuses_and_closes(monkeypatch):
         assert await page.evaluate(
             "document.getElementById('ac-pray-clear-field').hidden"
         )
+        await page.evaluate(
+            """() => {
+              const els = Array.from(
+                document.getElementById('ac-modal').querySelectorAll('button, input')
+              ).filter((el) => !el.disabled && el.offsetParent !== null);
+              els[els.length - 1].focus();
+            }"""
+        )
+        await page.keyboard.press("Tab")
+        assert await page.evaluate(
+            "document.getElementById('ac-modal').contains(document.activeElement)"
+        )
         await page.keyboard.press("Escape")
         await page.wait_for_function("document.getElementById('ac-modal').hidden")
+        assert await page.evaluate("document.activeElement.id") == "ac-add"
         await page.click("#ac-add")
         await page.wait_for_selector("#ac-modal:not([hidden])")
         await page.fill("#ac-name", "draft1")
+        await page.keyboard.press("Escape")
+        await page.wait_for_selector("#confirm-overlay .btn-primary")
+        await page.keyboard.press("Tab")
+        assert await page.evaluate(
+            "document.getElementById('confirm-overlay').contains(document.activeElement)"
+        )
+        await page.keyboard.press("Escape")
+        await page.wait_for_function("!document.getElementById('confirm-overlay')")
+        assert not await page.evaluate(
+            "document.getElementById('ac-modal').hidden"
+        )
         await page.keyboard.press("Escape")
         await page.wait_for_selector("#confirm-overlay .btn-primary")
         await page.click("#confirm-overlay .btn-primary")
