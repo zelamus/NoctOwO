@@ -216,6 +216,7 @@ class YesCaptchaClient:
         self.api_key = api_key.strip() if isinstance(api_key, str) else ""
         self.api = self.api_key
         self.balance: int | None = None
+        self.last_user_agent = ""
         self._cookie_cache: dict = {}
         self.cookie_cache = self._cookie_cache
         self._auth_url = r"https://discord.com/api/v9/oauth2/authorize?client_id=408785106942164992&response_type=code&redirect_uri=https://owobot.com/api/auth/discord/redirect&scope=identify guilds"
@@ -264,8 +265,16 @@ class YesCaptchaClient:
             )
             return self.balance
 
-    async def _solve_task(self, session, retries: int) -> str | None:
-        """Solve one hcaptcha task with new tasks per attempt.
+    async def _solve_task(
+        self,
+        session,
+        retries: int,
+        sitekey: str = HCAPTCHA_SITEKEY,
+        website_url: str = OWOBOT_ORIGIN,
+        task_type: str = "HCaptchaTaskProxyless",
+        want_agent: bool = False,
+    ) -> str | tuple[str, str] | None:
+        """Solve one captcha task with new tasks per attempt.
 
         The function polls the result every 2 seconds.
         The function polls at most 60 times per attempt.
@@ -276,9 +285,9 @@ class YesCaptchaClient:
         payload = {
             "clientKey": self.api_key,
             "task": {
-                "type": "HCaptchaTaskProxyless",
-                "websiteKey": HCAPTCHA_SITEKEY,
-                "websiteURL": OWOBOT_ORIGIN,
+                "type": task_type,
+                "websiteKey": sitekey,
+                "websiteURL": website_url,
             },
             "softID": 94493,
         }
@@ -312,9 +321,13 @@ class YesCaptchaClient:
                     if res.get("status") == "ready":
                         solution = res.get("solution") or {}
                         token = None
+                        agent = ""
                         if isinstance(solution, dict):
-                            token = solution.get("gRecaptchaResponse")
+                            token = solution.get("gRecaptchaResponse") or solution.get("token")
+                            agent = str(solution.get("userAgent") or "")
                         if token:
+                            if want_agent:
+                                return str(token), agent
                             return str(token)
                         raise RuntimeError("ready result had no token")
                 raise RuntimeError("task timed out")
@@ -488,6 +501,59 @@ class YesCaptchaClient:
                 "Captcha solve failed with error type %s", type(exc).__name__
             )
             return False
+        finally:
+            await self._close_session(session)
+
+    async def solve_captcha_token(
+        self,
+        provider: str,
+        website_key: str,
+        website_url: str,
+        retries: int = 3,
+        min_balance: int = POINTS_PER_SOLVE,
+    ) -> str | None:
+        """Solve one generic captcha. The function returns the token or None."""
+        provider_name = provider.strip().lower() if isinstance(provider, str) else ""
+        if provider_name == "hcaptcha":
+            task_type = "HCaptchaTaskProxyless"
+        elif provider_name in ("cloudflare", "turnstile"):
+            task_type = "TurnstileTaskProxylessM1"
+        else:
+            logger.warning("YesCaptcha solve failed. The provider is not known.")
+            return None
+        if self.balance is not None and self.balance < min_balance:
+            logger.warning("YesCaptcha balance is too low.")
+            return None
+        session = None
+        try:
+            self.last_user_agent = ""
+            session = aiohttp.ClientSession()
+            solved = await self._solve_task(
+                session,
+                retries,
+                sitekey=website_key,
+                website_url=website_url,
+                task_type=task_type,
+                want_agent=True,
+            )
+            if isinstance(solved, tuple):
+                token, agent = solved
+                self.last_user_agent = agent
+            else:
+                token = solved
+            if not token:
+                logger.warning("YesCaptcha returned no token.")
+                return None
+            if self.balance is not None:
+                self.balance -= POINTS_PER_SOLVE
+            await self.get_balance(session)
+            return str(token)
+        except Exception as exc:
+            logger.warning(
+                "YesCaptcha captcha solve failed with error type %s",
+                type(exc).__name__,
+            )
+            return None
         finally:
             await self._close_session(session)
 

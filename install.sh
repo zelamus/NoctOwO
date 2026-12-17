@@ -151,25 +151,11 @@ if [ "$TERMUX" -eq 1 ]; then
     # Android has no wheel for these three packages. Termux supplies the first
     # two, and the bot runs without onnxruntime.
     REQ_FILE=.venv/requirements-termux.txt
-    grep -viE '^(numpy|pillow|onnxruntime|curl_cffi|playwright)([=<>!~ ]|$)' requirements.txt > "$REQ_FILE"
-    say "Skipping numpy, Pillow, onnxruntime, curl_cffi, and playwright in requirements.txt. Top.gg voting stays off on Termux."
+    grep -viE '^(numpy|pillow|onnxruntime|curl_cffi)([=<>!~ ]|$)' requirements.txt > "$REQ_FILE"
+    say "Skipping numpy, Pillow, onnxruntime, and curl_cffi in requirements.txt. Top.gg voting stays off on Termux."
 fi
 say "Installing $REQ_FILE ..."
 .venv/bin/python -m pip install -r "$REQ_FILE"
-if [ "$TERMUX" -eq 0 ] && [ "${OWOSELF_VOTE_BROWSER:-0}" = "1" ]; then
-    say "Installing the vote fallback browser ..."
-    if command -v apt-get >/dev/null 2>&1 && { [ "$(id -u)" -eq 0 ] || sudo -n true 2>/dev/null; }; then
-        if [ "$(id -u)" -eq 0 ]; then
-            .venv/bin/python -m playwright install --with-deps chromium || say "ERROR: browser install failed. The request vote still runs."
-        else
-            sudo .venv/bin/python -m playwright install --with-deps chromium || say "ERROR: browser install failed. The request vote still runs."
-        fi
-    else
-        .venv/bin/python -m playwright install chromium || say "ERROR: browser install failed. On Debian or Ubuntu run: sudo .venv/bin/python -m playwright install --with-deps chromium. The request vote still runs."
-    fi
-else
-    say "Skipping the vote fallback browser. Set OWOSELF_VOTE_BROWSER=1 to install it."
-fi
 
 # 6. Create .env only when it is absent.
 if [ -f .env ]; then
