@@ -14,9 +14,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Install pure Python dependencies (which do not require C extension compilation/AVX)
 # onnxruntime supplies the OwO letterword captcha model runtime.
-# Set INSTALL_VOTE_BROWSER=1 at build time to add Chromium for the vote fallback.
-ARG INSTALL_VOTE_BROWSER=0
-RUN pip3 install --break-system-packages python-dotenv==1.2.4 discord.py-self==2.1.0 pytz==2026.6 onnxruntime==1.23.2 curl_cffi==0.17.0 playwright==1.66.0 && if [ "$INSTALL_VOTE_BROWSER" = "1" ]; then python3 -m playwright install --with-deps chromium; fi
+RUN pip3 install --break-system-packages python-dotenv==1.2.4 discord.py-self==2.1.0 pytz==2026.6 onnxruntime==1.23.2 curl_cffi==0.17.0
 
 WORKDIR /app
 COPY . .

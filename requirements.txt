@@ -9,4 +9,3 @@ onnxruntime==1.23.2
 pytest==9.2.0
 pytest-asyncio==1.5.0
 curl_cffi==0.17.0
-playwright==1.66.0

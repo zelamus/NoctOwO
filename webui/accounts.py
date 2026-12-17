@@ -15,7 +15,9 @@ keeps the stored ``pray_token`` unless the request sends a new one, and
 from __future__ import annotations
 
 import asyncio
+import inspect
 import logging
+import os
 
 from aiohttp import web
 
@@ -121,6 +123,62 @@ def _as_bool(value: object) -> bool:
 
 
 
+async def _merge_identity(dashboard, public_profiles) -> None:
+    """Copy discord identity fields from the dashboard rows. Best effort only."""
+    for profile in public_profiles:
+        if isinstance(profile, dict):
+            profile.setdefault("discord_name", "")
+            profile.setdefault("avatar_url", "")
+            profile.setdefault("channel_name", "")
+    try:
+        collector = getattr(dashboard, "_collect_accounts", None)
+        if not callable(collector):
+            return
+        result = collector()
+        if inspect.isawaitable(result):
+            result = await asyncio.wait_for(result, timeout=0.8)
+    except Exception:
+        return
+    try:
+        if isinstance(result, dict):
+            rows = result.get("accounts") or []
+            self_name = str(result.get("self_name") or "").strip().lower()
+        elif isinstance(result, (list, tuple)):
+            rows = list(result)
+            self_name = ""
+        else:
+            return
+        if not isinstance(rows, (list, tuple)):
+            return
+        by_name = {}
+        self_rows = []
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            name = str(row.get("name") or "")
+            if name:
+                by_name[name] = row
+            if row.get("is_self"):
+                self_rows.append(row)
+        env_name = str(os.getenv("OWO_ACCOUNT_NAME", "") or "").strip().lower()
+        for profile in public_profiles:
+            if not isinstance(profile, dict):
+                continue
+            slug = str(profile.get("name") or "")
+            row = by_name.get(slug)
+            if row is None and len(self_rows) == 1:
+                wanted = slug.strip().lower()
+                if wanted and wanted in {self_name, env_name}:
+                    row = self_rows[0]
+            if row is None:
+                continue
+            lean = row.get("lean") if isinstance(row.get("lean"), dict) else {}
+            for field in ("discord_name", "avatar_url", "channel_name"):
+                profile[field] = str(lean.get(field) or row.get(field) or "")
+    except Exception:
+        return
+
+
 async def handle_list(request, dashboard=None) -> web.Response:
     """GET /api/accounts - profiles, live status and the running count."""
     profiles = account.load()
@@ -133,9 +191,11 @@ async def handle_list(request, dashboard=None) -> web.Response:
         except Exception:
             log.exception("accounts: could not read the supervisor status")
             status = _idle_rows(profiles)
+    public_profiles = [account.public(profile) for profile in profiles]
+    await _merge_identity(dashboard, public_profiles)
     running = sum(1 for row in status if row.get("running"))
     return web.json_response({
-        "profiles": [account.public(profile) for profile in profiles],
+        "profiles": public_profiles,
         "status": status,
         "running": running,
     })
@@ -397,7 +457,7 @@ _BODY = """\
     <div style="overflow-x:auto">
     <table class="table">
       <thead><tr>
-        <th>Account</th><th>Token</th><th class="num">Channel</th>
+        <th>Account</th><th>Token</th><th>Channel</th>
         <th class="num">Port</th><th>State</th><th>Actions</th>
       </tr></thead>
       <tbody id="ac-rows"></tbody>
@@ -655,12 +715,53 @@ function stateBadge(profile, state){
   return span;
 }
 
+function accountCell(profile){
+  const td = document.createElement('td');
+  const wrap = document.createElement('span');
+  wrap.style.display = 'flex';
+  wrap.style.alignItems = 'center';
+  wrap.style.gap = '8px';
+  if(profile.avatar_url){
+    const img = document.createElement('img');
+    img.setAttribute('src', String(profile.avatar_url));
+    img.alt = '';
+    img.loading = 'lazy';
+    img.style.width = '28px';
+    img.style.height = '28px';
+    img.style.borderRadius = '50%';
+    img.addEventListener('error', function(){ img.style.display = 'none'; });
+    wrap.appendChild(img);
+  }
+  const text = document.createElement('span');
+  text.style.display = 'block';
+  const slug = String(profile.name || '');
+  const strong = document.createElement('strong');
+  strong.textContent = profile.discord_name ? String(profile.discord_name) : (slug || DASH);
+  text.appendChild(strong);
+  if(profile.discord_name && String(profile.discord_name) !== slug){
+    const sub = document.createElement('small');
+    sub.textContent = slug;
+    sub.style.display = 'block';
+    sub.style.color = 'var(--ink-muted)';
+    text.appendChild(sub);
+  }
+  wrap.appendChild(text);
+  td.appendChild(wrap);
+  return td;
+}
+
 function buildRow(profile, state){
   const tr = document.createElement('tr');
-  tr.appendChild(cell(profile.name));
+  tr.appendChild(accountCell(profile));
   tr.appendChild(cell(profile.token || 'unset'));
-  tr.appendChild(cell(profile.channel_id));
-  tr.appendChild(cell(profile.dashboard_port));
+  const channelCell = cell(
+    profile.channel_name || (profile.channel_id ? '#' + profile.channel_id : '')
+  );
+  if(profile.channel_id) channelCell.title = String(profile.channel_id);
+  tr.appendChild(channelCell);
+  const portCell = cell(profile.dashboard_port);
+  portCell.className = 'num';
+  tr.appendChild(portCell);
 
   const stateCell = document.createElement('td');
   stateCell.appendChild(stateBadge(profile, state));

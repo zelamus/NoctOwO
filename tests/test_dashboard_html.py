@@ -187,3 +187,20 @@ class TestDashboardHTML:
             d.CONFIG_PAGE
         )
 
+    def test_overview_renders_checklist_quests_and_timeline(self):
+        page = d._render_page(d.HTML_PAGE)
+        assert 'id="wcl-items"' in page
+        assert 'id="ov-ah-return"' in page
+        assert "ahReturnText" in page
+        assert "quest_rows" in page
+        assert "checklist_items" in page
+        assert "no cash checks yet" in page
+        assert '<article class="card col-8" id="card-timeline">' in page
+        assert "bottleneck_secs" in page
+        assert "slot_numbers" in page
+        start = page.index("const invList")
+        end = page.index("// Quests", start)
+        inv_render = page[start:end]
+        assert "const items = allItems;" in inv_render
+        assert ".sort(" not in inv_render
+

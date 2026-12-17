@@ -102,17 +102,25 @@ class BotStatus:
     topgg_vote_status: str = ""
     topgg_vote_at: float | None = None
     topgg_next_vote_at: str = ""
+    topgg_captcha_pending: bool = False
+    topgg_captcha_provider: str = ""
+    topgg_captcha_detected_at: float | None = None
+    topgg_captcha_sitekey: str = ""
     lootboxes_wcl: int = 0
     crates_wcl: int = 0
     lootboxes_found_wcl: int = 0
     crates_found_wcl: int = 0
 
+    checklist_items: list = field(default_factory=list)
+    quest_rows: list = field(default_factory=list)
+    channel_name: str = ""
     quests: list[str] = field(default_factory=list)
     quests_count: int = 0
 
     autohunt_running: bool = False
     autohunt_remaining: float = 0.0
     autohunt_deadline: float | None = None
+    autohunt_return_at: float | None = None
 
     boss_tickets: int = 0
 

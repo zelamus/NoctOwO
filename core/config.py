@@ -208,12 +208,6 @@ FIELDS: list[dict[str, Any]] = [
     dict(path="checklist.vote_enabled", type="bool", default=True,
          label="Vote on top.gg", section="Checklist",
          help="Vote for OwO on top.gg when the checklist vote task is open."),
-    dict(path="checklist.vote_browser_fallback", type="bool", default=True,
-         label="Browser vote fallback", section="Checklist",
-         help="Use a real browser when top.gg demands a captcha token."),
-    dict(path="checklist.vote_browser_headless", type="bool", default=True,
-         label="Browser vote headless", section="Checklist",
-         help="Run the fallback browser without a visible window."),
 
     dict(path="boss.enabled", type="bool", default=True,
          label="Boss battles", section="Boss",

@@ -116,3 +116,46 @@ class TestSnapshotSerialization:
                 autohunt_remaining=0.0,
                 autohunt_deadline=None,
             )
+
+    @pytest.mark.asyncio
+    async def test_new_dashboard_fields_serialize_into_snapshot(self):
+        state = shared_state.get_state_sync()
+        saved = {
+            "checklist_items": state.checklist_items,
+            "quest_rows": state.quest_rows,
+            "channel_name": state.channel_name,
+            "autohunt_return_at": state.autohunt_return_at,
+            "topgg_captcha_pending": state.topgg_captcha_pending,
+            "topgg_captcha_provider": state.topgg_captcha_provider,
+            "topgg_captcha_detected_at": state.topgg_captcha_detected_at,
+            "topgg_captcha_sitekey": state.topgg_captcha_sitekey,
+        }
+        state.checklist_items = [
+            {"text": "hunt 30", "done": False, "progress": 10, "target": 30}
+        ]
+        state.quest_rows = [
+            {"text": "win 5 battles", "done": False, "progress": 2, "target": 5}
+        ]
+        state.channel_name = "general"
+        state.autohunt_return_at = 123.0
+        state.topgg_captcha_pending = True
+        state.topgg_captcha_provider = "hcaptcha"
+        state.topgg_captcha_detected_at = 111.0
+        state.topgg_captcha_sitekey = "key-1"
+        try:
+            snap = await shared_state.get_snapshot()
+            assert snap["checklist_items"] == [
+                {"text": "hunt 30", "done": False, "progress": 10, "target": 30}
+            ]
+            assert snap["quest_rows"] == [
+                {"text": "win 5 battles", "done": False, "progress": 2, "target": 5}
+            ]
+            assert snap["channel_name"] == "general"
+            assert snap["autohunt_return_at"] == 123.0
+            assert snap["topgg_captcha_pending"] is True
+            assert snap["topgg_captcha_provider"] == "hcaptcha"
+            assert snap["topgg_captcha_detected_at"] == 111.0
+            assert snap["topgg_captcha_sitekey"] == "key-1"
+        finally:
+            for field_name, field_value in saved.items():
+                setattr(state, field_name, field_value)

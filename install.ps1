@@ -110,16 +110,6 @@ if (Test-Path -LiteralPath $VenvDir) {
 # 3. Install the dependencies.
 Write-Host "Installing requirements.txt ..."
 Invoke-Python -Python $VenvPython -Arguments @("-m", "pip", "install", "-r", "requirements.txt")
-if ($env:OWOSELF_VOTE_BROWSER -eq "1") {
-    Write-Host "Installing the vote fallback browser ..."
-    try {
-        Invoke-Python -Python $VenvPython -Arguments @("-m", "playwright", "install", "chromium")
-    } catch {
-        Write-Host "ERROR: browser install failed. Run: .venv\Scripts\python.exe -m playwright install chromium. The request vote still runs."
-    }
-} else {
-    Write-Host "Skipping the vote fallback browser. Set OWOSELF_VOTE_BROWSER=1 to install it."
-}
 
 # 4. Create .env only when it is absent.
 $EnvFile = Join-Path $Root ".env"

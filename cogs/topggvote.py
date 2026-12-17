@@ -2,8 +2,7 @@
 
 The voter signs in to top.gg with the account Discord token.
 It reads the vote status and casts the vote through the site GraphQL API.
-It uses a browser only when top.gg demands a captcha token.
-The browser completes the vote on the vote page.
+It uses YesCaptcha when top.gg demands a captcha token.
 """
 
 from __future__ import annotations
@@ -61,7 +60,6 @@ SESSION_CACHE_MAX = 32
 VOTE_DEADLINE_SECS = 240.0
 ATTEMPT_GATE_SECS = 600.0
 _VOTE_LOCK = asyncio.Lock()
-_BROWSER_SEMAPHORE = asyncio.Semaphore(1)
 _LAST_ATTEMPT_AT = 0.0
 _LAST_OUTCOME: VoteOutcome | None = None
 
@@ -87,7 +85,6 @@ class VoteResult:
     detail: str = ""
     username: str = ""
     next_vote_at: str = ""
-    used_browser: bool = False
 
     @property
     def ok(self) -> bool:
@@ -259,8 +256,8 @@ def _json_of(resp) -> dict:
     return data if isinstance(data, dict) else {}
 
 
-def _gql_headers(bearer: str, operation: str) -> dict[str, str]:
-    return {
+def _gql_headers(bearer: str, operation: str, user_agent: str = "") -> dict[str, str]:
+    headers = {
         "Content-Type": "application/json",
         "Accept": "application/json",
         "Accept-Language": "en-US,en;q=0.9",
@@ -273,9 +270,12 @@ def _gql_headers(bearer: str, operation: str) -> dict[str, str]:
         "sec-fetch-mode": "cors",
         "sec-fetch-site": "same-origin",
     }
+    if user_agent:
+        headers["User-Agent"] = user_agent
+    return headers
 
 
-async def _gql(session, bearer: str, query: str, variables: dict, operation: str) -> dict:
+async def _gql(session, bearer: str, query: str, variables: dict, operation: str, user_agent: str = "") -> dict:
     """Run one GraphQL operation and return the decoded body."""
     body = {"query": query, "variables": variables, "operationName": operation}
     resp = await _send(
@@ -283,7 +283,7 @@ async def _gql(session, bearer: str, query: str, variables: dict, operation: str
         "POST",
         GRAPHQL_URL,
         json=body,
-        headers=_gql_headers(bearer, operation),
+        headers=_gql_headers(bearer, operation, user_agent),
         timeout=30,
     )
     if resp is None or getattr(resp, "status_code", 0) != 200:
@@ -394,150 +394,78 @@ async def _vote_status(session, bearer: str) -> dict | None:
     return status if isinstance(status, dict) else None
 
 
-_SUCCESS_MARKERS = (
-    "Thanks for voting",
-    "You can vote again",
-    "vote successful",
-    "You voted",
-)
+def _sitekey_near_keyword(text: str, provider: str, keyword: str, pattern: str) -> str:
+    """Return one pattern match for one keyword. Return empty when no match fits."""
+    matches = [(m.start(), m.group(0)) for m in re.finditer(pattern, text)]
+    if not matches:
+        return ""
+    provider_names = {"turnstile": ("turnstile", "cloudflare"), "hcaptcha": ("hcaptcha",)}
+    provider_matches = provider in provider_names.get(keyword, ())
+    lowered = text.lower()
+    positions = [m.start() for m in re.finditer(re.escape(keyword), lowered)]
+    for start, value in matches:
+        if any(abs(start - position) <= 1000 for position in positions):
+            return value
+    if provider_matches:
+        return matches[0][1]
+    return ""
 
 
-def _browser_markers_done(text: str) -> bool:
-    return any(marker in text for marker in _SUCCESS_MARKERS)
-
-
-def _browser_cookies(cookies: dict[str, str]) -> dict[str, str]:
-    """Keep only top.gg auth cookies for the browser context."""
-    return {
-        name: value
-        for name, value in cookies.items()
-        if name.startswith("__Secure-authjs")
-        or name.startswith("authjs.")
-        or name == "graphql_token"
-    }
-
-
-async def _browser_vote(cookies: dict[str, str], headless: bool = True) -> bool:
-    """Complete the vote in a real browser. One launch runs at a time."""
-    async with _BROWSER_SEMAPHORE:
-        return await _browser_vote_inner(cookies, headless=headless)
-
-
-async def _browser_vote_inner(cookies: dict[str, str], headless: bool = True) -> bool:
-    """Complete the vote in a real browser. Return True on the success text."""
+async def _fetch_captcha_sitekey(session, provider: str) -> str:
+    """Read the captcha sitekey from the vote page. Return empty on failure."""
     try:
-        from playwright.async_api import async_playwright
-    except ImportError:
-        log.error(
-            "Playwright is not installed. Run pip install playwright "
-            "and python -m playwright install chromium."
-        )
-        return False
-    try:
-        async with async_playwright() as playwright:
-            browser = await playwright.chromium.launch(
-                headless=headless,
-                args=["--no-sandbox", "--disable-blink-features=AutomationControlled"],
-            )
-            try:
-                context = await browser.new_context(
-                    user_agent=USER_AGENT,
-                    locale="en-US",
-                    viewport={"width": 1280, "height": 900},
-                )
-                await context.add_cookies(_playwright_cookies(cookies))
-                page = await context.new_page()
-                await page.goto(VOTE_URL, wait_until="domcontentloaded", timeout=60000)
-                await page.wait_for_timeout(5000)
-                clicked = await _click_vote_button(page)
-                if not clicked:
-                    log.warning("top.gg browser vote failed. The page shows no vote button.")
-                    return False
-                clicked_captcha = False
-                for _round in range(14):
-                    await page.wait_for_timeout(2500)
-                    text = await page.inner_text("body")
-                    if _browser_markers_done(text):
-                        return True
-                    if not clicked_captcha:
-                        clicked_captcha = await _click_turnstile(page)
-                return False
-            finally:
-                await browser.close()
+        resp = await session.get(VOTE_URL, timeout=30)
+        text = getattr(resp, "text", "") or ""
     except Exception as exc:
-        log.warning("top.gg browser vote failed. %s.", type(exc).__name__)
-        return False
+        log.debug("top.gg captcha sitekey fetch failed. %s.", type(exc).__name__)
+        return ""
+    if not isinstance(text, str):
+        text = str(text)
+    if not text:
+        return ""
+    key = ""
+    match = re.search(r'data-sitekey="([^"]+)"', text)
+    if match:
+        key = match.group(1).strip()
+    if not key:
+        match = re.search(r'(?i)"?sitekey"?\s*[:=]\s*"([^"]+)"', text)
+        if match:
+            key = match.group(1).strip()
+    if not key:
+        match = re.search(r"(?i)'?sitekey'?\s*[:=]\s*'([^']+)'", text)
+        if match:
+            key = match.group(1).strip()
+    if not key:
+        key = _sitekey_near_keyword(
+            text, provider, "turnstile", r"\b[01]x[0-9A-Za-z_-]{8,}\b"
+        )
+    if not key:
+        key = _sitekey_near_keyword(
+            text,
+            provider,
+            "hcaptcha",
+            r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}",
+        )
+    if key:
+        await shared_state.update(topgg_captcha_sitekey=key)
+    return key
 
 
-def _playwright_cookies(cookies: dict[str, str]) -> list[dict]:
-    result = []
-    for name, value in cookies.items():
-        cookie = {
-            "name": name,
-            "value": value,
-            "domain": ".top.gg",
-            "path": "/",
-            "secure": True,
-        }
-        if "session-token" in name:
-            cookie["httpOnly"] = True
-        result.append(cookie)
-    return result
-
-
-async def _click_vote_button(page) -> bool:
-    """Click the Vote button on the vote page."""
-    for button in await page.locator("button").all():
-        try:
-            text = (await button.inner_text() or "").strip()
-        except Exception as exc:
-            log.debug("top.gg browser vote could not read a button. %s", exc)
-            continue
-        if text.lower().startswith("vote"):
-            await button.scroll_into_view_if_needed()
-            await button.click()
-            return True
-    return False
-
-
-async def _click_turnstile(page) -> bool:
-    """Click the Turnstile checkbox when the widget waits for a person."""
-    for frame in page.frames:
-        if "challenges.cloudflare.com" not in frame.url:
-            continue
-        for selector in ('input[type="checkbox"]', "label"):
-            try:
-                locator = frame.locator(selector).first
-                if await locator.count() > 0:
-                    await locator.click(timeout=3000)
-                    return True
-            except Exception as exc:
-                log.debug("top.gg captcha widget click failed. %s", exc)
-                continue
-    for frame in page.frames:
-        if "challenges.cloudflare.com" not in frame.url:
-            continue
-        try:
-            locator = frame.locator('input[type="checkbox"]').first
-            if await locator.count() > 0:
-                box = await locator.bounding_box(timeout=3000)
-                if box:
-                    await page.mouse.click(
-                        box["x"] + box["width"] / 2,
-                        box["y"] + box["height"] / 2,
-                    )
-                    return True
-        except Exception as exc:
-            log.debug("top.gg captcha box click failed. %s.", type(exc).__name__)
+def _yescaptcha_client():
+    """Return one YesCaptcha client when a key exists, or None."""
     try:
-        frame_locator = page.locator('iframe[src*="challenges.cloudflare.com"]').first
-        box = await frame_locator.bounding_box(timeout=3000)
-    except Exception:
-        return False
-    if not box:
-        return False
-    await page.mouse.click(box["x"] + 24, box["y"] + box["height"] / 2)
-    return True
+        key = str(config.token("YESCAPTCHA_API_KEY") or "").strip()
+    except Exception as exc:
+        log.debug("YesCaptcha key read failed. %s.", type(exc).__name__)
+        return None
+    if not key:
+        return None
+    try:
+        from cogs.captcha import YesCaptchaClient
+    except Exception as exc:
+        log.debug("YesCaptcha client import failed. %s.", type(exc).__name__)
+        return None
+    return YesCaptchaClient(key)
 
 
 def _make_session():
@@ -565,10 +493,8 @@ def _make_session():
 async def vote(
     token: str,
     *,
-    browser_fallback: bool = True,
-    headless: bool = True,
+    captcha_solver=None,
     session=None,
-    browser_vote=None,
     discord_authorize=None,
 ) -> VoteResult:
     """Vote for OwO on top.gg with one account token.
@@ -596,9 +522,7 @@ async def vote(
         return await _vote_with_session(
             session,
             token,
-            browser_fallback=browser_fallback,
-            headless=headless,
-            browser_vote=browser_vote,
+            captcha_solver=captcha_solver,
             discord_authorize=discord_authorize,
         )
     except Exception as exc:
@@ -614,9 +538,7 @@ async def _vote_with_session(
     session,
     token: str,
     *,
-    browser_fallback: bool,
-    headless: bool,
-    browser_vote,
+    captcha_solver=None,
     discord_authorize=None,
 ) -> VoteResult:
     """Run the login, status and mutation steps on one HTTP session."""
@@ -684,25 +606,24 @@ async def _vote_with_session(
             session,
             bearer,
             username=username,
-            browser_fallback=browser_fallback,
-            headless=headless,
-            browser_vote=browser_vote,
             captcha_provider=str(data.get("captchaProvider") or ""),
+            captcha_solver=captcha_solver,
         )
     detail = error if re.fullmatch(r"[A-Z_]{3,40}", error) else "top.gg returned no vote result"
     log.warning("top.gg vote failed. The site returned %s.", detail)
     return VoteResult(VoteOutcome.ERROR, detail=detail, username=username)
 
 
-async def _cast_vote(session, bearer: str, captcha_token: str | None) -> dict | None:
+async def _cast_vote(session, bearer: str, captcha_token: str | None, user_agent: str = "") -> dict | None:
     """Cast one vote through the mutation. Return the vote record or None."""
-    encoded = encode_vote_data(make_trace_id(USER_AGENT), captcha_token)
+    encoded = encode_vote_data(make_trace_id(user_agent or USER_AGENT), captcha_token)
     body = await _gql(
         session,
         bearer,
         VOTE_MUTATION,
         {"encodedData": encoded, "entityId": OWO_INTERNAL_ID, "query": ""},
         "VoteEntity",
+        user_agent,
     )
     record = ((body.get("data") or {}).get("voteEntity")) or None
     return record if isinstance(record, dict) else None
@@ -713,51 +634,94 @@ async def _vote_after_captcha(
     bearer: str,
     *,
     username: str,
-    browser_fallback: bool,
-    headless: bool,
-    browser_vote,
     captcha_provider: str = "",
+    captcha_solver=None,
 ) -> VoteResult:
-    """Finish a captcha gated vote through the browser fallback."""
+    """Finish a captcha gated vote with a YesCaptcha token."""
     provider = captcha_provider.lower() if re.fullmatch(r"[A-Za-z_]{1,20}", captcha_provider or "") else ""
     provider_text = f" ({provider})" if provider else ""
-    if not browser_fallback:
-        log.warning(
-            "top.gg needs a captcha. The browser fallback is off in settings."
-        )
+    current = shared_state.get_state_sync()
+    pending_fields: dict = {
+        "topgg_captcha_pending": True,
+        "topgg_captcha_provider": provider,
+    }
+    if not getattr(current, "topgg_captcha_pending", False):
+        pending_fields["topgg_captcha_detected_at"] = time.time()
+    await shared_state.update(**pending_fields)
+    sitekey = await _fetch_captcha_sitekey(session, provider)
+    token = None
+    user_agent = ""
+    if captcha_solver is not None:
+        try:
+            token = await captcha_solver(provider, sitekey, VOTE_URL)
+        except Exception as exc:
+            log.warning("top.gg captcha solve failed. %s.", type(exc).__name__)
+            token = None
+    else:
+        client = _yescaptcha_client()
+        if client is not None:
+            try:
+                retries = int(config.get("captcha.hcaptcha_retries", 3))
+            except (TypeError, ValueError):
+                retries = 3
+            try:
+                min_balance = int(config.get("captcha.hcaptcha_min_balance", 30))
+                if min_balance < 0:
+                    min_balance = 30
+            except (TypeError, ValueError):
+                min_balance = 30
+            try:
+                token = await client.solve_captcha_token(
+                    provider,
+                    sitekey,
+                    VOTE_URL,
+                    retries=retries,
+                    min_balance=min_balance,
+                )
+                user_agent = str(getattr(client, "last_user_agent", "") or "")
+            except Exception as exc:
+                log.warning(
+                    "top.gg captcha solve failed. %s.", type(exc).__name__
+                )
+                token = None
+    if not token:
         return VoteResult(
             VoteOutcome.CAPTCHA_REQUIRED,
-            detail=f"top.gg requires a captcha{provider_text} and the browser fallback is off",
+            detail=(
+                f"top.gg requires a captcha{provider_text} "
+                "and YesCaptcha gave no token"
+            ),
             username=username,
         )
-    log.info("top.gg needs a captcha. The browser fallback starts.")
-    func = browser_vote or _browser_vote
-    try:
-        finished = await func(_browser_cookies(_cookie_dict(session)), headless)
-    except Exception as exc:
-        log.warning("top.gg browser vote failed. %s.", type(exc).__name__)
-        finished = False
-    if not finished:
-        return VoteResult(
-            VoteOutcome.CAPTCHA_REQUIRED,
-            detail="the browser vote did not finish",
-            username=username,
-            used_browser=True,
+    token = str(token)
+    data2 = await _cast_vote(session, bearer, captcha_token=token, user_agent=user_agent)
+    if data2 and data2.get("isAcknowledged"):
+        await shared_state.update(
+            topgg_captcha_pending=False,
+            topgg_captcha_provider="",
+            topgg_captcha_detected_at=None,
+            topgg_captcha_sitekey="",
         )
+        log.info("top.gg vote recorded for %s.", username or "the account")
+        return VoteResult(VoteOutcome.VOTED, username=username)
     status = await _vote_status(session, bearer)
     if status and status.get("status") == "ON_COOLDOWN":
+        await shared_state.update(
+            topgg_captcha_pending=False,
+            topgg_captcha_provider="",
+            topgg_captcha_detected_at=None,
+            topgg_captcha_sitekey="",
+        )
         log.info("top.gg vote recorded for %s.", username or "the account")
         return VoteResult(
             VoteOutcome.VOTED,
             username=username,
             next_vote_at=str(status.get("timeUntilNextVote") or ""),
-            used_browser=True,
         )
     return VoteResult(
         VoteOutcome.CAPTCHA_REQUIRED,
-        detail="top.gg still records no vote after the browser attempt",
+        detail="top.gg still records no vote after the captcha token",
         username=username,
-        used_browser=True,
     )
 
 
@@ -798,11 +762,7 @@ async def _run_vote_once_locked(token: str, source: str) -> VoteResult:
     _LAST_ATTEMPT_AT = now
     try:
         result = await asyncio.wait_for(
-            vote(
-                token,
-                browser_fallback=bool(config.get("checklist.vote_browser_fallback", True)),
-                headless=bool(config.get("checklist.vote_browser_headless", True)),
-            ),
+            vote(token),
             timeout=VOTE_DEADLINE_SECS,
         )
     except TimeoutError:
@@ -820,11 +780,25 @@ async def _record_result(result: VoteResult, source: str) -> None:
     """Write shared state and one timeline event for a finished attempt."""
     current = shared_state.get_state_sync()
     next_vote_at = result.next_vote_at or str(getattr(current, "topgg_next_vote_at", "") or "")
-    await shared_state.update(
-        topgg_vote_status=result.outcome.value,
-        topgg_vote_at=time.time(),
-        topgg_next_vote_at=next_vote_at,
-    )
+    fields: dict = {
+        "topgg_vote_status": result.outcome.value,
+        "topgg_vote_at": time.time(),
+        "topgg_next_vote_at": next_vote_at,
+    }
+    if result.outcome in (
+        VoteOutcome.VOTED,
+        VoteOutcome.ALREADY_VOTED,
+        VoteOutcome.ERROR,
+        VoteOutcome.LOGIN_FAILED,
+        VoteOutcome.DISABLED,
+    ):
+        fields.update(
+            topgg_captcha_pending=False,
+            topgg_captcha_provider="",
+            topgg_captcha_detected_at=None,
+            topgg_captcha_sitekey="",
+        )
+    await shared_state.update(**fields)
     texts = {
         VoteOutcome.VOTED: "top.gg vote recorded.",
         VoteOutcome.ALREADY_VOTED: "top.gg vote already recorded.",

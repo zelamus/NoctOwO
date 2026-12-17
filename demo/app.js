@@ -636,7 +636,7 @@
     'Captcha': [['captcha.hcaptcha_enabled', 'hCaptcha solver', 'bool', true], ['captcha.kill_after_secs', 'Exit after unresolved hold (s)', 'int', 590], ['safety.exit_on_captcha', 'Exit on captcha', 'bool', true]],
     'Gems': [['gems.auto_activate', 'Activate missing gems', 'bool', true], ['gems.numbers', 'Required gem numbers', 'text', '1,3,4']],
     'Inventory': [['inventory.crate_interval_secs', 'Crate interval (s)', 'int', 50], ['inventory.open_lootboxes', 'Open lootboxes', 'bool', true]],
-    'Checklist': [['checklist.vote_enabled', 'top.gg vote', 'bool', true], ['checklist.vote_browser_fallback', 'Vote browser fallback', 'bool', false]],
+    'Checklist': [['checklist.vote_enabled', 'top.gg vote', 'bool', true]],
     'Quests': [['quests.enabled', 'Auto-quest enabled', 'bool', true], ['quests.reroll_unknown', 'Reroll unknown quests', 'bool', true]],
     'Boss': [['boss.enabled', 'Boss auto-join', 'bool', true], ['boss.channel_id', 'Boss channel ID', 'text', '1412234015578132511']],
     'Giveaway': [['giveaway.enabled', 'Giveaway auto-join', 'bool', true]],

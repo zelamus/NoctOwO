@@ -24,7 +24,7 @@ from dotenv import load_dotenv
 
 from cogs import analytics, humanizer
 from cogs import captcha as captcha_feature
-from cogs.autoquest import AutoQuest
+from cogs.autoquest import AutoQuest, quest_rows
 from cogs.bossbattle import Boss
 from cogs.dashboard import Dashboard
 from cogs.giveaway import Giveaway
@@ -305,6 +305,53 @@ def parse_inventory_stats(message_content):
             crate_count = quantity
 
     return inventory, lb_count, crate_count
+
+
+def _checklist_items_from_text(text: str) -> list[dict]:
+    """Parse checklist embed lines into progress rows.
+
+    The function skips empty lines, reset lines, and checklist lines.
+    The function marks a row done when no black square sits in the line.
+    The function reads the last fraction on each line as progress.
+    The function removes bold markers, digit commas, and superscripts.
+    """
+    rows: list[dict] = []
+    for raw_line in (text or "").splitlines():
+        line_text = raw_line.strip()
+        if not line_text:
+            continue
+        lower_line = line_text.lower()
+        if "reset" in lower_line:
+            continue
+        if "checklist" in lower_line:
+            continue
+        done_flag = "⬛" not in line_text
+        normalized = line_text.lstrip("⬛✅☐ ").strip()
+        normalized = normalized.replace("**", "")
+        normalized = re.sub(r"(?<=\d),(?=\d)", "", normalized)
+        normalized = normalized.translate(SUPERSCRIPT_MAP)
+        if not normalized:
+            continue
+        frac_matches = list(re.finditer(r"(\d+)\s*/\s*(\d+)", normalized))
+        frac_m = frac_matches[-1] if frac_matches else None
+        if frac_m is not None:
+            cur_value = int(frac_m.group(1))
+            tot_value = int(frac_m.group(2))
+            label_text = (normalized[:frac_m.start()] + normalized[frac_m.end():]).strip()
+            label_text = re.sub(r"[\s\-:|]+$", "", label_text)
+        else:
+            cur_value = None
+            tot_value = None
+            label_text = normalized.strip()
+        rows.append(
+            {
+                "label": label_text,
+                "current": cur_value,
+                "total": tot_value,
+                "done": done_flag,
+            }
+        )
+    return rows
 
 
 def parse_wh_response(message_content):
@@ -692,6 +739,7 @@ async def activate_star_gem_if_needed(channel: discord.TextChannel):
         if inventory_cache[star_key]["quantity"] <= 0:
             del inventory_cache[star_key]
         star_gem_active = True
+        await _push_gem_state()
 
 
 CAPTCHA_HOLD_POLL_S = 1.0
@@ -805,6 +853,25 @@ async def wait_for_owo(channel, keyword, timeout=10.0):
 
 
 
+async def _push_gem_state() -> None:
+    lootbox_name = config.get("inventory.lootbox_item_name") or LOOTBOX_ITEM_NAME
+    lb_entry = inventory_cache.get(lootbox_name)
+    lb_qty = lb_entry.get("quantity", 0) if isinstance(lb_entry, dict) else 0
+    crate_entry = inventory_cache.get("crate")
+    crate_qty = crate_entry.get("quantity", 0) if isinstance(crate_entry, dict) else 0
+    inv_copy = {
+        k: dict(v) for k, v in inventory_cache.items() if isinstance(v, dict)
+    }
+    await shared_state.update(
+        active_gems=set(active_gems),
+        star_gem_active=star_gem_active,
+        star_gems_mode=star_gems_mode,
+        inventory_summary=inv_copy,
+        lootboxes=lb_qty,
+        crates=crate_qty,
+    )
+
+
 async def check_inventory(channel: discord.TextChannel):
     """Sends winv, waits for response, updates inventory_cache, and logs all items."""
     log.info("Checking inventory...")
@@ -827,6 +894,7 @@ async def check_inventory(channel: discord.TextChannel):
         for item, qty in inventory.items():
             log.info("  %s (ID: %d): %d", item, qty["id"], qty["quantity"])
         log.info("  [Summary] Lootboxes: %d, Crates: %d", lb_count, crate_count)
+        await _push_gem_state()
         return True
     log.warning("OwO bot took too long to respond to 'winv'.")
     return False
@@ -1111,6 +1179,7 @@ async def check_checklist(channel: discord.TextChannel, bot=None):
         log.warning("No wcl response received.")
         return None, None, 0, 0, 0, 0
 
+    checklist_push: list[dict] = []
     ocr_items: list[tuple[str, int, int, bool]] = []
     if raw_data is not None and bot is not None and hasattr(bot, "session"):
         img_url = _find_checklist_image_url(raw_data.get("components", []))
@@ -1121,6 +1190,15 @@ async def check_checklist(channel: discord.TextChannel, bot=None):
                 log.info("── WCL OCR Result ──\n%s\n────────────────────", ocr_text)
                 print(f"\n[WCL OCR]\n{ocr_text}\n[/WCL OCR]\n", flush=True)
                 ocr_items = parse_wcl_ocr_items(ocr_text)
+                checklist_push = [
+                    {
+                        "label": str(label),
+                        "current": current,
+                        "total": total,
+                        "done": bool(done),
+                    }
+                    for label, current, total, done in ocr_items
+                ]
                 log.info("── WCL Status ──")
                 for label, current, total, done in ocr_items:
                     status = "✅ Done" if done else f"❌ Not Done ({current}/{total})"
@@ -1182,6 +1260,7 @@ async def check_checklist(channel: discord.TextChannel, bot=None):
         lootboxes_in_wcl = int(lb_m.group(1)) if lb_m else 0
         crate_m = re.search(r"(\d+)\s+weapon\s+crate", wcl_full, re.IGNORECASE)
         crates_in_wcl = int(crate_m.group(1)) if crate_m else 0
+        checklist_push.extend(_checklist_items_from_text(desc))
         if wcl_reset_secs:
             log.info("WCL resets in %dh %dm %ds — lootboxes: %d, crates: %d",
                      wcl_reset_secs // 3600, (wcl_reset_secs % 3600) // 60,
@@ -1191,6 +1270,9 @@ async def check_checklist(channel: discord.TextChannel, bot=None):
     if wcl_msg.embeds:
         embed = wcl_msg.embeds[0]
         desc = embed.description or ""
+
+        if not checklist_push:
+            checklist_push.extend(_checklist_items_from_text(desc))
 
         if "⬛" in desc and "claim your daily!" in desc.lower():
             log.info("Daily not claimed — sending 'w daily'")
@@ -1226,6 +1308,9 @@ async def check_checklist(channel: discord.TextChannel, bot=None):
                 refreshed_secs = parse_wcl_reset_seconds(wcl_msg2.embeds[0])
                 if refreshed_secs:
                     wcl_reset_secs = refreshed_secs
+                rows2 = _checklist_items_from_text(wcl_msg2.embeds[0].description or "")
+                if rows2:
+                    checklist_push = rows2
 
     elif raw_data is not None:
         vote_pending = any(
@@ -1268,6 +1353,8 @@ async def check_checklist(channel: discord.TextChannel, bot=None):
                 await asyncio.sleep(jitter(random.uniform(1500, 3000)))
 
     wcl_checked_at = asyncio.get_event_loop().time()
+    if wcl_msg is not None:
+        await shared_state.update(checklist_items=checklist_push)
     return wcl_reset_secs, wcl_checked_at, lootboxes_in_wcl, crates_in_wcl, lootboxes_already, crates_already
 
 
@@ -2104,6 +2191,7 @@ class Bot(commands.Bot):
         if self.site is not None:
             self.site.bot = self
             self.site._channel = channel
+        await shared_state.update(channel_name=str(getattr(channel, "name", "") or ""))
         self._ready_setup_done = True
         if self.get_cog("Boss") is None:
             await self.add_cog(Boss(self))
@@ -2446,6 +2534,7 @@ class Bot(commands.Bot):
                 await shared_state.update(
                     autohunt_running=True, autohunt_remaining=total_wait,
                     autohunt_deadline=time.time() + total_wait,
+                    autohunt_return_at=time.time() + (wait_secs if wait_secs is not None else total_wait),
                 )
                 await shared_state.add_event(
                     shared_state.EventKind.AUTOHUNT,
@@ -2458,23 +2547,24 @@ class Bot(commands.Bot):
                 post_range = config.get("hunting.autohunt_post_delay_secs") or [1800, 10800]
                 extra_delay = random.uniform(post_range[0], post_range[1])
                 log.info("Adding post-autohunt delay of %.1fh before restarting...", extra_delay / 3600)
-                await shared_state.update(autohunt_remaining=extra_delay, autohunt_deadline=time.time() + extra_delay)
+                await shared_state.update(autohunt_running=False, autohunt_remaining=extra_delay, autohunt_deadline=time.time() + extra_delay, autohunt_return_at=None)
                 await asyncio.sleep(extra_delay)
-                await shared_state.update(autohunt_running=False, autohunt_remaining=0.0, autohunt_deadline=None)
+                await shared_state.update(autohunt_running=False, autohunt_remaining=0.0, autohunt_deadline=None, autohunt_return_at=None)
                 continue
 
             log.warning("Could not parse timer from confirmation — waiting 4h as fallback.")
             await shared_state.update(
                 autohunt_running=True, autohunt_remaining=4 * 3600,
                 autohunt_deadline=time.time() + 4 * 3600,
+                autohunt_return_at=time.time() + 4 * 3600,
             )
             await asyncio.sleep(4 * 3600)
             post_range = config.get("hunting.autohunt_post_delay_secs") or [1800, 10800]
             extra_delay = random.uniform(post_range[0], post_range[1])
             log.info("Adding post-autohunt delay of %.1fh before restarting...", extra_delay / 3600)
-            await shared_state.update(autohunt_remaining=extra_delay, autohunt_deadline=time.time() + extra_delay)
+            await shared_state.update(autohunt_running=False, autohunt_remaining=extra_delay, autohunt_deadline=time.time() + extra_delay, autohunt_return_at=None)
             await asyncio.sleep(extra_delay)
-            await shared_state.update(autohunt_running=False, autohunt_remaining=0.0, autohunt_deadline=None)
+            await shared_state.update(autohunt_running=False, autohunt_remaining=0.0, autohunt_deadline=None, autohunt_return_at=None)
 
     async def _run_event_check_loop(self):
         """Periodically re-scan the event announcement channel (newest-first)."""
@@ -2619,6 +2709,7 @@ class Bot(commands.Bot):
                     await asyncio.sleep(jitter(random.uniform(800, 1500)))
                     await send(channel, f"w use {' '.join(gem_ids_to_use)}")
                     active_gems.update(newly_activated)
+                    await _push_gem_state()
             else:
                 log.info("All 3 gems already active at startup.")
             await activate_star_gem_if_needed(channel)
@@ -2735,6 +2826,7 @@ class Bot(commands.Bot):
                     and config.get("gems.gem_gate_enabled")
                     and wh_data_confirmed
                 ):
+                    await _push_gem_state()
                     if wcl_reset_secs is not None:
                         buffer_pair = config.get("gems.reset_buffer_secs") or [1800, 10800]
                         extra = random.uniform(buffer_pair[0], buffer_pair[1])
@@ -2801,6 +2893,7 @@ class Bot(commands.Bot):
                                 await asyncio.sleep(jitter(random.uniform(800, 1500)))
                                 await send(channel, f"w use {' '.join(gem_ids_to_use)}")
                                 active_gems.update(newly_activated)
+                                await _push_gem_state()
                         await activate_star_gem_if_needed(channel)
                         continue
                     continue
@@ -2873,6 +2966,7 @@ class Bot(commands.Bot):
                             await asyncio.sleep(jitter(random.uniform(800, 1500)))
                             await send(channel, f"w use {' '.join(gem_ids_to_use)}")
                             active_gems.update(newly_activated)
+                            await _push_gem_state()
 
                         await activate_star_gem_if_needed(channel)
 
@@ -2933,6 +3027,11 @@ class Bot(commands.Bot):
                 quest_summary: list[str] = []
                 if quest_cog and getattr(quest_cog, "quests", None):
                     quest_summary.extend(str(q) for q in quest_cog.quests)
+                quest_rows_data = (
+                    quest_rows(quest_cog.quests)
+                    if quest_cog and getattr(quest_cog, "quests", None)
+                    else []
+                )
                 boss_cog = self.get_cog("Boss")
                 boss_tickets = getattr(boss_cog, "boss_tickets", 0) if boss_cog else 0
                 await shared_state.update(
@@ -2951,6 +3050,7 @@ class Bot(commands.Bot):
                     crates_found_wcl=crates_found,
                     quests=quest_summary,
                     quests_count=len(quest_summary),
+                    quest_rows=quest_rows_data,
                     boss_tickets=boss_tickets,
                     channel_event_active=channel_event_active,
                     channel_event_ends_at=channel_event_ends_at,
