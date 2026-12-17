@@ -661,15 +661,22 @@ async def _vote_after_captcha(
         client = _yescaptcha_client()
         if client is not None:
             try:
-                retries = int(config.get("captcha.hcaptcha_retries", 3) or 3)
+                retries = int(config.get("captcha.hcaptcha_retries", 3))
             except (TypeError, ValueError):
                 retries = 3
+            try:
+                min_balance = int(config.get("captcha.hcaptcha_min_balance", 30))
+                if min_balance < 0:
+                    min_balance = 30
+            except (TypeError, ValueError):
+                min_balance = 30
             try:
                 token = await client.solve_captcha_token(
                     provider,
                     sitekey,
                     VOTE_URL,
                     retries=retries,
+                    min_balance=min_balance,
                 )
                 user_agent = str(getattr(client, "last_user_agent", "") or "")
             except Exception as exc:

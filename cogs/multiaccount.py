@@ -158,7 +158,7 @@ def estimate_hunts(snap: dict | None) -> dict:
     if 1 in stocks and (1 in active or best.get(1)):
         hunt_effect = TIER_EFFECT[best.get(1) or "c"]
     animals_per_hunt = 1 + hunt_effect
-    empowering_up = 4 in active or bool(stocks.get(4))
+    empowering_up = 4 in active or (4 in required and bool(stocks.get(4)))
 
     slots: dict[str, dict] = {}
     for number in slot_numbers:

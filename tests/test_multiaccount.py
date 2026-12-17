@@ -130,6 +130,19 @@ def test_estimate_hunts_lucky_alone_has_no_empowering_drain():
     assert est["animals_per_hunt"] == 1
 
 
+def test_estimate_hunts_inventory_gem4_without_requirement_has_no_drain():
+    snap = {
+        "active_gems": [],
+        "required_gems": [1, 3],
+        "inventory_summary": {
+            "cgem3": {"quantity": 10},
+            "cgem4": {"quantity": 5},
+        },
+    }
+    est = multiaccount.estimate_hunts(snap)
+    assert est["slots"]["3"]["hunts"] == 10 * multiaccount.TIER_ANIMALS["c"]
+
+
 def test_merged_inventory_keeps_first_seen_order():
     rows = [
         {"name": "main", "online": True,

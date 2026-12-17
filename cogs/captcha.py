@@ -521,13 +521,15 @@ class YesCaptchaClient:
         else:
             logger.warning("YesCaptcha solve failed. The provider is not known.")
             return None
-        if self.balance is not None and self.balance < min_balance:
-            logger.warning("YesCaptcha balance is too low.")
-            return None
         session = None
         try:
             self.last_user_agent = ""
             session = aiohttp.ClientSession()
+            if self.balance is None:
+                await self.get_balance(session)
+            if self.balance is not None and self.balance < min_balance:
+                logger.warning("YesCaptcha balance is too low.")
+                return None
             solved = await self._solve_task(
                 session,
                 retries,
@@ -546,7 +548,6 @@ class YesCaptchaClient:
                 return None
             if self.balance is not None:
                 self.balance -= POINTS_PER_SOLVE
-            await self.get_balance(session)
             return str(token)
         except Exception as exc:
             logger.warning(

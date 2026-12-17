@@ -307,6 +307,53 @@ def parse_inventory_stats(message_content):
     return inventory, lb_count, crate_count
 
 
+def _checklist_items_from_text(text: str) -> list[dict]:
+    """Parse checklist embed lines into progress rows.
+
+    The function skips empty lines, reset lines, and checklist lines.
+    The function marks a row done when no black square sits in the line.
+    The function reads the last fraction on each line as progress.
+    The function removes bold markers, digit commas, and superscripts.
+    """
+    rows: list[dict] = []
+    for raw_line in (text or "").splitlines():
+        line_text = raw_line.strip()
+        if not line_text:
+            continue
+        lower_line = line_text.lower()
+        if "reset" in lower_line:
+            continue
+        if "checklist" in lower_line:
+            continue
+        done_flag = "⬛" not in line_text
+        normalized = line_text.lstrip("⬛✅☐ ").strip()
+        normalized = normalized.replace("**", "")
+        normalized = re.sub(r"(?<=\d),(?=\d)", "", normalized)
+        normalized = normalized.translate(SUPERSCRIPT_MAP)
+        if not normalized:
+            continue
+        frac_matches = list(re.finditer(r"(\d+)\s*/\s*(\d+)", normalized))
+        frac_m = frac_matches[-1] if frac_matches else None
+        if frac_m is not None:
+            cur_value = int(frac_m.group(1))
+            tot_value = int(frac_m.group(2))
+            label_text = (normalized[:frac_m.start()] + normalized[frac_m.end():]).strip()
+            label_text = re.sub(r"[\s\-:|]+$", "", label_text)
+        else:
+            cur_value = None
+            tot_value = None
+            label_text = normalized.strip()
+        rows.append(
+            {
+                "label": label_text,
+                "current": cur_value,
+                "total": tot_value,
+                "done": done_flag,
+            }
+        )
+    return rows
+
+
 def parse_wh_response(message_content):
     found_gems = set()
     gem_matches = re.finditer(r"<a?:([a-z])gem(\d):\d+>", message_content)
@@ -1213,35 +1260,7 @@ async def check_checklist(channel: discord.TextChannel, bot=None):
         lootboxes_in_wcl = int(lb_m.group(1)) if lb_m else 0
         crate_m = re.search(r"(\d+)\s+weapon\s+crate", wcl_full, re.IGNORECASE)
         crates_in_wcl = int(crate_m.group(1)) if crate_m else 0
-        for raw_line in desc.splitlines():
-            line_text = raw_line.strip()
-            if not line_text:
-                continue
-            lower_line = line_text.lower()
-            if "reset" in lower_line:
-                continue
-            if "checklist" in lower_line:
-                continue
-            done_flag = "⬛" not in line_text
-            label_text = line_text.lstrip("⬛✅☐ ").strip()
-            if not label_text:
-                continue
-            frac_matches = list(re.finditer(r"(\d+)\s*/\s*(\d+)", label_text))
-            frac_m = frac_matches[-1] if frac_matches else None
-            if frac_m is not None:
-                cur_value = int(frac_m.group(1))
-                tot_value = int(frac_m.group(2))
-            else:
-                cur_value = None
-                tot_value = None
-            checklist_push.append(
-                {
-                    "label": label_text,
-                    "current": cur_value,
-                    "total": tot_value,
-                    "done": done_flag,
-                }
-            )
+        checklist_push.extend(_checklist_items_from_text(desc))
         if wcl_reset_secs:
             log.info("WCL resets in %dh %dm %ds — lootboxes: %d, crates: %d",
                      wcl_reset_secs // 3600, (wcl_reset_secs % 3600) // 60,
@@ -1253,35 +1272,7 @@ async def check_checklist(channel: discord.TextChannel, bot=None):
         desc = embed.description or ""
 
         if not checklist_push:
-            for raw_line in desc.splitlines():
-                line_text = raw_line.strip()
-                if not line_text:
-                    continue
-                lower_line = line_text.lower()
-                if "reset" in lower_line:
-                    continue
-                if "checklist" in lower_line:
-                    continue
-                done_flag = "⬛" not in line_text
-                label_text = line_text.lstrip("⬛✅☐ ").strip()
-                if not label_text:
-                    continue
-                frac_matches = list(re.finditer(r"(\d+)\s*/\s*(\d+)", label_text))
-                frac_m = frac_matches[-1] if frac_matches else None
-                if frac_m is not None:
-                    cur_value = int(frac_m.group(1))
-                    tot_value = int(frac_m.group(2))
-                else:
-                    cur_value = None
-                    tot_value = None
-                checklist_push.append(
-                    {
-                        "label": label_text,
-                        "current": cur_value,
-                        "total": tot_value,
-                        "done": done_flag,
-                    }
-                )
+            checklist_push.extend(_checklist_items_from_text(desc))
 
         if "⬛" in desc and "claim your daily!" in desc.lower():
             log.info("Daily not claimed — sending 'w daily'")
@@ -1317,6 +1308,9 @@ async def check_checklist(channel: discord.TextChannel, bot=None):
                 refreshed_secs = parse_wcl_reset_seconds(wcl_msg2.embeds[0])
                 if refreshed_secs:
                     wcl_reset_secs = refreshed_secs
+                rows2 = _checklist_items_from_text(wcl_msg2.embeds[0].description or "")
+                if rows2:
+                    checklist_push = rows2
 
     elif raw_data is not None:
         vote_pending = any(

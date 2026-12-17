@@ -5,7 +5,7 @@ from pathlib import Path
 from cogs import quest_ocr
 from cogs.autoquest import _parse_quests_from_rows, quest_rows
 from core import config
-from main import parse_wcl_ocr_items
+from main import _checklist_items_from_text, parse_wcl_ocr_items
 
 ROOT = Path(__file__).resolve().parents[1]
 SAMPLE = ROOT / "imgs" / "wq_sample.png"
@@ -125,6 +125,21 @@ class TestOfflineChecklistImage:
             ("Claim your daily", 0, 1, False),
             ("Claim a vote", 0, 1, False),
         ]
+
+
+def test_checklist_items_from_text_parses_commas_and_done_lines():
+    text = "⬛ Catch 1,000/2,000 fish\n✅ Quest done\nChecklist reset soon"
+    rows = _checklist_items_from_text(text)
+    assert len(rows) == 2
+    assert rows[0]["current"] == 1000
+    assert rows[0]["total"] == 2000
+    assert rows[0]["done"] is False
+    assert "1000" not in rows[0]["label"]
+    assert "2000" not in rows[0]["label"]
+    assert "/" not in rows[0]["label"]
+    assert rows[1]["done"] is True
+    assert rows[1]["current"] is None
+    assert rows[1]["total"] is None
 
 
 class TestOfflineEngineGuards:

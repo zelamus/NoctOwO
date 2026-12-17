@@ -1818,7 +1818,7 @@ function renderAll(d){
       const prog = Number(row.progress) || 0;
       const targ = Number(row.target) || 0;
       const pct = targ > 0 ? Math.min(100, Math.round(prog / targ * 100)) : (row.done ? 100 : 0);
-      const isDone = !!(row.done || pct >= 100);
+      const isDone = !!row.done || (targ > 0 && prog >= targ);
       const frac = targ > 0 ? (prog+' / '+targ) : (row.done ? 'done' : 'open');
       let extra = '';
       if(Array.isArray(row.rewards) && row.rewards.length){
@@ -2002,7 +2002,7 @@ function renderAll(d){
       const tot = it.total == null ? null : it.total;
       const hasTot = tot > 0;
       const pct = hasTot ? Math.min(100, Math.round(cur / tot * 100)) : 0;
-      const dn = !!it.done || pct >= 100;
+      const dn = !!it.done;
       let h = '<div class="wcl-bar-label">'+esc(String(it.label || ''));
       h += hasTot ? ' <span class="wcl-nums">'+cur+' / '+tot+'</span></div><div class="wcl-bar"><div class="wcl-bar-fill'+(dn ? ' done' : '')+'" style="width:'+pct+'%"></div></div>' : '</div><div class="acct-sub">'+(it.done ? 'done' : 'open')+'</div>';
       return h;
