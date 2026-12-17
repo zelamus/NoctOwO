@@ -30,7 +30,10 @@ def test_installers_do_not_upgrade_pip_without_a_pin():
     assert '"-m", "pip", "install", "-r", "requirements.txt"' in _install_ps1_text()
 
 
-def test_chromium_install_stays_opt_in():
-    """Each installer installs Chromium only when the opt-in flag is set."""
-    assert '${OWOSELF_VOTE_BROWSER:-0}" = "1"' in _install_sh_text()
-    assert '$env:OWOSELF_VOTE_BROWSER -eq "1"' in _install_ps1_text()
+def test_no_browser_vote_install():
+    """No installer installs a browser for the top.gg vote."""
+    dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    assert "playwright" not in dockerfile.lower()
+    assert "playwright" not in _install_sh_text().lower()
+    assert "playwright" not in _install_ps1_text().lower()
+    assert "INSTALL_VOTE_BROWSER" not in dockerfile

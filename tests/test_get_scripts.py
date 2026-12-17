@@ -115,9 +115,10 @@ def test_install_sh_rejects_a_dir_without_requirements(tmp_path):
     assert "requirements.txt is missing" in result.stderr
 
 
-def test_install_sh_runs_playwright_deps_under_sudo():
+def test_install_sh_has_no_playwright_step():
     text = (ROOT / "install.sh").read_text(encoding="utf-8")
-    assert "sudo .venv/bin/python -m playwright install --with-deps chromium ||" in text
+    assert "playwright" not in text.lower()
+    assert "OWOSELF_VOTE_BROWSER" not in text
 
 
 def test_install_ps1_checks_requirements_and_tolerates_missing_py():

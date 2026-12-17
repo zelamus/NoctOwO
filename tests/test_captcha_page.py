@@ -466,3 +466,63 @@ async def test_balance_refresh_calls_bot(settings, fake_main):
 
     assert resp.status == 200
     assert data["points"] == 90
+
+
+def test_pending_card_and_topgg_block_markup():
+    assert 'id="captcha-pending-card"' in page._BODY
+    assert 'id="topgg-pending"' in page._BODY
+
+
+@pytest.mark.asyncio
+async def test_state_carries_topgg_captcha_pending_fields(
+    settings, analytics_stubs, secret_stubs, live_state, fake_main
+):
+    live_state.captcha_detected = False
+    live_state.topgg_captcha_pending = True
+    live_state.topgg_captcha_provider = "hcaptcha"
+    live_state.topgg_captcha_detected_at = 111.0
+    live_state.topgg_captcha_sitekey = "key-1"
+
+    resp = await page.handle_state(
+        FakeRequest(), Dashboard(bot=types.SimpleNamespace(), admin=True)
+    )
+    data = _body(resp)
+
+    assert resp.status == 200
+    assert data["topgg_captcha_pending"] is True
+    assert data["topgg_captcha_provider"] == "hcaptcha"
+    assert data["topgg_captcha_detected_at"] == 111.0
+    assert data["topgg_captcha_sitekey"] == "key-1"
+    assert data["pending_any"] is True
+
+
+def test_captcha_nav_link_hidden_at_rest_and_shown_when_pending(monkeypatch):
+    from core import shared_state
+
+    monkeypatch.setattr(webui, "_PAGES", {})
+    webui.register(
+        webui.Page(
+            slug="captcha",
+            title="Captcha",
+            nav="Captcha",
+            order=21,
+            admin=True,
+            group="top",
+        )
+    )
+    pending_state = types.SimpleNamespace(
+        captcha_detected=False, topgg_captcha_pending=False
+    )
+    monkeypatch.setattr(
+        shared_state, "get_state_sync", lambda: pending_state
+    )
+
+    at_rest = webui.nav_html("captcha", admin_open=True)
+    assert 'data-captcha-nav="1"' in at_rest
+    assert 'data-captcha-nav="1" style="display:none"' in at_rest
+
+    pending_state.topgg_captcha_pending = True
+    shown = webui.nav_html("captcha", admin_open=True)
+    assert 'data-captcha-nav="1"' in shown
+    assert 'data-captcha-nav="1" style="display:none"' not in shown
+    assert 'data-captcha-nav="1">' in shown

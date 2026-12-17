@@ -305,6 +305,33 @@ async def test_add_popup_opens_focuses_and_closes(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_handle_list_merges_dashboard_identity(store):
+    async def collect_accounts():
+        return [
+            {
+                "name": "main",
+                "lean": {
+                    "discord_name": "Zel",
+                    "avatar_url": "https://example.invalid/a.png",
+                    "channel_name": "grind-channel",
+                },
+            }
+        ]
+
+    dashboard = _Dashboard()
+    dashboard._collect_accounts = collect_accounts
+
+    response = await page.handle_list(_JsonRequest({}), dashboard)
+
+    assert response.status == 200
+    profiles = json.loads(response.text)["profiles"]
+    profile = next(item for item in profiles if item["name"] == "main")
+    assert profile["discord_name"] == "Zel"
+    assert profile["avatar_url"] == "https://example.invalid/a.png"
+    assert profile["channel_name"] == "grind-channel"
+
+
+@pytest.mark.asyncio
 async def test_stop_failure_returns_fixed_text(monkeypatch):
     def boom(self, name):
         raise RuntimeError("Access is denied")

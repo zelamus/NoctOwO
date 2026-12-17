@@ -4,6 +4,10 @@ The helpers take plain snapshot dicts.  These tests use no server and no
 network.  They pin the gem slot rule, the share maths and the leader pick.
 """
 
+import time
+
+import pytest
+
 from cogs import multiaccount
 
 
@@ -124,3 +128,46 @@ def test_estimate_hunts_lucky_alone_has_no_empowering_drain():
     est = multiaccount.estimate_hunts(snap)
     assert est["slots"]["3"]["hunts"] == 1050
     assert est["animals_per_hunt"] == 1
+
+
+def test_merged_inventory_keeps_first_seen_order():
+    rows = [
+        {"name": "main", "online": True,
+         "lean": multiaccount.lean_from_snapshot(_snap(inv={
+             "small": {"quantity": 1},
+             "crate": {"quantity": 3},
+         }))},
+        {"name": "alt", "online": True,
+         "lean": multiaccount.lean_from_snapshot(_snap(inv={
+             "crate": {"quantity": 2},
+             "big": {"quantity": 99},
+         }))},
+    ]
+    merged = multiaccount.merged_inventory(rows)
+    assert [item["name"] for item in merged] == ["small", "crate", "big"]
+
+
+def test_estimate_hunts_covers_all_inventory_gems_and_average_time():
+    snap = {
+        "active_gems": [1, 3, 4],
+        "required_gems": [1, 3, 4],
+        "started_at": time.time() - 3600,
+        "cycle": 36,
+        "inventory_summary": {
+            "egem1": {"quantity": 2},
+            "mgem3": {"quantity": 1},
+            "rgem4": {"quantity": 3},
+            "cgem2": {"quantity": 3},
+        },
+    }
+    est = multiaccount.estimate_hunts(snap)
+    assert 2 in est["slot_numbers"]
+    assert "2" in est["slots"]
+    assert est["avg_hunt_secs"] == pytest.approx(100.0, abs=1.0)
+    assert est["bottleneck_secs"] == pytest.approx(
+        est["bottleneck_hunts"] * 100.0, abs=2.0
+    )
+    assert est["bottleneck_slot"] in (1, 3, 4)
+    assert est["slots"]["2"]["secs"] == pytest.approx(
+        est["slots"]["2"]["hunts"] * est["avg_hunt_secs"], abs=0.1
+    )

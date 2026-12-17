@@ -39,7 +39,8 @@ class FakeResponse:
 class FakeSession:
     """Scripted top.gg and Discord session for the voter flow."""
 
-    def __init__(self, *, statuses=None, vote_record=None, set_cookie=True,
+    def __init__(self, *, statuses=None, vote_record=None, vote_records=None,
+                 set_cookie=True,
                  username="Lewazus", mutation_http_status=None,
                  bad_csrf_json=False, auth_url_override=None):
         self.cookies = {}
@@ -56,6 +57,7 @@ class FakeSession:
             "error": "NONE",
             "captchaProvider": None,
         }
+        self.vote_records = list(vote_records or [])
         self.set_cookie = set_cookie
         self.username = username
         self.mutation_http_status = mutation_http_status
@@ -74,6 +76,8 @@ class FakeSession:
             if self.set_cookie:
                 self.cookies["__Secure-authjs.session-token"] = "bearer-123"
             return FakeResponse(payload={}, text="<html>vote page</html>")
+        if url == topggvote.VOTE_URL:
+            return FakeResponse(payload={}, text="")
         raise AssertionError(f"unexpected GET {url}")
 
     async def post(self, url, **kwargs):
@@ -114,7 +118,14 @@ class FakeSession:
                     status_code=self.mutation_http_status,
                     text="server error",
                 )
-            return FakeResponse(payload={"data": {"voteEntity": self.vote_record}})
+            record = self.vote_record
+            if self.vote_records:
+                record = (
+                    self.vote_records.pop(0)
+                    if len(self.vote_records) > 1
+                    else self.vote_records[0]
+                )
+            return FakeResponse(payload={"data": {"voteEntity": record}})
         raise AssertionError(f"unexpected operation {operation}")
 
     def graphql_bodies(self, operation):
@@ -181,8 +192,8 @@ def test_encode_vote_data_round_trips():
 
 def test_vote_config_defaults():
     assert config.get("checklist.vote_enabled") is True
-    assert config.get("checklist.vote_browser_fallback") is True
-    assert config.get("checklist.vote_browser_headless") is True
+    assert config.get("checklist.vote_browser_fallback") is None
+    assert config.get("checklist.vote_browser_headless") is None
 
 
 @pytest.mark.asyncio
@@ -236,83 +247,95 @@ async def test_vote_mutation_already_voted_error():
 
 
 @pytest.mark.asyncio
-async def test_vote_uses_the_browser_after_a_captcha_demand():
-    seen = {}
+async def test_vote_solves_captcha_with_injected_solver():
+    seen = []
 
-    async def fake_browser(cookies, headless=True):
-        seen["cookies"] = dict(cookies)
-        seen["headless"] = headless
-        return True
+    async def fake_solver(provider, sitekey, url):
+        seen.append((provider, sitekey, url))
+        return "tok-123"
 
-    session = FakeSession(
-        statuses=[
-            {"timeUntilNextVote": None, "status": "READY",
-             "id": "1", "isSubscribed": False},
-            {"timeUntilNextVote": "2026-12-15T01:00:00.000Z",
-             "status": "ON_COOLDOWN", "id": "2", "isSubscribed": False},
-        ],
-        vote_record={
+    await shared_state.update(
+        topgg_captcha_pending=False,
+        topgg_captcha_provider="",
+        topgg_captcha_detected_at=None,
+        topgg_captcha_sitekey="",
+    )
+    session = FakeSession(vote_records=[
+        {
             "isAcknowledged": False,
             "newVoteCount": 0,
             "canRetry": True,
             "error": "REQUIRE_CAPTCHA",
             "captchaProvider": "hcaptcha",
         },
-    )
-    result = await topggvote.vote(
-        "token-4", session=session, browser_vote=fake_browser
-    )
+        {
+            "isAcknowledged": True,
+            "newVoteCount": 511054,
+            "canRetry": False,
+            "error": "NONE",
+            "captchaProvider": None,
+        },
+    ])
+    try:
+        result = await topggvote.vote(
+            "token-4", session=session, captcha_solver=fake_solver
+        )
 
-    assert result.outcome == "voted"
-    assert result.used_browser
-    assert seen["cookies"]["__Secure-authjs.session-token"] == "bearer-123"
-    assert seen["headless"] is True
-
-
-@pytest.mark.asyncio
-async def test_vote_reports_a_captcha_without_the_browser():
-    calls = []
-
-    async def fake_browser(cookies, headless=True):
-        calls.append((cookies, headless))
-        return True
-
-    session = FakeSession(vote_record={
-        "isAcknowledged": False,
-        "newVoteCount": 0,
-        "canRetry": True,
-        "error": "REQUIRE_CAPTCHA",
-        "captchaProvider": "cloudflare",
-    })
-    result = await topggvote.vote(
-        "token-5",
-        session=session,
-        browser_fallback=False,
-        browser_vote=fake_browser,
-    )
-
-    assert result.outcome == "captcha_required"
-    assert calls == []
+        assert result.outcome == topggvote.VoteOutcome.VOTED
+        assert seen[0][0] == "hcaptcha"
+        assert shared_state.get_state_sync().topgg_captcha_pending is False
+        bodies = session.graphql_bodies("VoteEntity")
+        assert len(bodies) == 2
+        encoded = json.loads(base64.b64decode(
+            bodies[1]["variables"]["encodedData"]
+        ).decode())
+        assert encoded["captcha"] == "tok-123"
+    finally:
+        await shared_state.update(
+            topgg_captcha_pending=False,
+            topgg_captcha_provider="",
+            topgg_captcha_detected_at=None,
+            topgg_captcha_sitekey="",
+        )
 
 
 @pytest.mark.asyncio
-async def test_vote_reports_a_failed_browser_attempt():
-    async def fake_browser(cookies, headless=True):
-        return False
+async def test_vote_reports_captcha_required_when_solver_gives_no_token():
+    async def fake_solver(provider, sitekey, url):
+        return None
 
-    session = FakeSession(vote_record={
-        "isAcknowledged": False,
-        "newVoteCount": 0,
-        "canRetry": True,
-        "error": "REQUIRE_CAPTCHA",
-        "captchaProvider": "cloudflare",
-    })
-    result = await topggvote.vote(
-        "token-6", session=session, browser_vote=fake_browser
+    await shared_state.update(
+        topgg_captcha_pending=False,
+        topgg_captcha_provider="",
+        topgg_captcha_detected_at=None,
+        topgg_captcha_sitekey="",
     )
+    session = FakeSession(vote_records=[
+        {
+            "isAcknowledged": False,
+            "newVoteCount": 0,
+            "canRetry": True,
+            "error": "REQUIRE_CAPTCHA",
+            "captchaProvider": "hcaptcha",
+        },
+    ])
+    try:
+        result = await topggvote.vote(
+            "token-5", session=session, captcha_solver=fake_solver
+        )
 
-    assert result.outcome == "captcha_required"
-    assert result.used_browser
+        assert result.outcome == topggvote.VoteOutcome.CAPTCHA_REQUIRED
+        assert "captcha" in result.detail
+        state = shared_state.get_state_sync()
+        assert state.topgg_captcha_pending is True
+        assert state.topgg_captcha_provider == "hcaptcha"
+    finally:
+        await shared_state.update(
+            topgg_captcha_pending=False,
+            topgg_captcha_provider="",
+            topgg_captcha_detected_at=None,
+            topgg_captcha_sitekey="",
+        )
 
 
 @pytest.mark.asyncio
@@ -578,65 +601,6 @@ def test_authorize_sync_failure_returns_empty(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_click_vote_button_finds_the_vote_button():
-    class FakeButton:
-        def __init__(self, text):
-            self.text = text
-            self.clicked = False
-
-        async def inner_text(self):
-            return self.text
-
-        async def scroll_into_view_if_needed(self):
-            return None
-
-        async def click(self):
-            self.clicked = True
-
-    class FakeButtons:
-        def __init__(self, buttons):
-            self.buttons = buttons
-
-        async def all(self):
-            return self.buttons
-
-    buttons = [FakeButton("Close"), FakeButton("Vote (511k)")]
-    page = type("Page", (), {"locator": lambda self, sel: FakeButtons(buttons)})()
-
-    assert await topggvote._click_vote_button(page) is True
-    assert buttons[1].clicked
-
-
-@pytest.mark.asyncio
-async def test_click_turnstile_clicks_the_checkbox():
-    class FakeLocator:
-        def __init__(self):
-            self.clicked = False
-
-        async def count(self):
-            return 1
-
-        async def click(self, timeout=None):
-            self.clicked = True
-
-    locator = FakeLocator()
-    frame = type(
-        "Frame",
-        (),
-        {
-            "url": "https://challenges.cloudflare.com/turnstile/x",
-            "locator": lambda self, sel: type(
-                "First", (), {"first": locator}
-            )(),
-        },
-    )()
-    page = type("Page", (), {"frames": [frame]})()
-
-    assert await topggvote._click_turnstile(page) is True
-    assert locator.clicked
-
-
-@pytest.mark.asyncio
 async def test_service_writes_state_once_and_keeps_next_vote(monkeypatch):
     async def fake_vote(token, **kwargs):
         return topggvote.VoteResult(
@@ -728,3 +692,49 @@ async def test_service_enforces_the_overall_deadline(monkeypatch):
 
     assert result.outcome == topggvote.VoteOutcome.ERROR
     assert result.detail == "top.gg vote timed out"
+
+
+@pytest.mark.asyncio
+async def test_solve_task_returns_turnstile_token_and_agent(monkeypatch):
+    from cogs import captcha
+
+    async def fake_sleep(seconds):
+        return None
+
+    monkeypatch.setattr(captcha.asyncio, "sleep", fake_sleep)
+
+    class FakeYesCaptchaResponse:
+        def __init__(self, payload):
+            self.status = 200
+            self._payload = payload
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def json(self):
+            return self._payload
+
+    class FakeYesCaptchaSession:
+        def post(self, url, **kwargs):
+            if url.endswith("createTask"):
+                return FakeYesCaptchaResponse({"errorId": 0, "taskId": "t1"})
+            return FakeYesCaptchaResponse({
+                "errorId": 0,
+                "status": "ready",
+                "solution": {"token": "turnstile-tok", "userAgent": "UA-1"},
+            })
+
+    client = captcha.YesCaptchaClient("key-1")
+    result = await client._solve_task(
+        FakeYesCaptchaSession(),
+        1,
+        sitekey="0xTestKey",
+        website_url="https://top.gg",
+        task_type="TurnstileTaskProxylessM1",
+        want_agent=True,
+    )
+
+    assert result == ("turnstile-tok", "UA-1")
