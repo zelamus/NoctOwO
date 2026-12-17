@@ -1490,7 +1490,20 @@ html[data-theme="ember"]{
     </div>
     <div id="quest-list"><div class="card-null">no quests loaded</div></div>
   </article>
-  <article class="card" id="card-wcl">
+  </div>
+
+  <article class="card col-8" id="card-timeline">
+    <div class="card-head">
+      <div class="card-label"><i data-lucide="activity"></i>activity</div>
+      <div class="card-actions"><a class="btn btn-ghost btn-sm" href="/p/logs"><i data-lucide="file-text"></i>full log</a></div>
+    </div>
+    <div class="timeline-filters" id="timeline-filters"></div>
+    <ol class="timeline-list" id="timeline-list">
+      <li class="card-null" style="list-style:none">no activity yet</li>
+    </ol>
+  </article>
+
+  <article class="card col-4" id="card-wcl">
     <div class="card-head">
       <div class="card-label"><i data-lucide="clipboard-check"></i>checklist</div>
       <div class="card-actions"><span class="wcl-state" id="wcl-state">idle</span></div>
@@ -1500,18 +1513,7 @@ html[data-theme="ember"]{
     <div class="wcl-bar"><div class="wcl-bar-fill" id="wcl-loot-fill" style="width:0%"></div></div>
     <div class="wcl-bar-label">crates found <span class="wcl-nums" id="wcl-crate-nums">—</span></div>
     <div class="wcl-bar"><div class="wcl-bar-fill" id="wcl-crate-fill" style="width:0%"></div></div>
-  </article>
-  </div>
-
-  <article class="card col-12" id="card-timeline">
-    <div class="card-head">
-      <div class="card-label"><i data-lucide="activity"></i>activity</div>
-      <div class="card-actions"><a class="btn btn-ghost btn-sm" href="/p/logs"><i data-lucide="file-text"></i>full log</a></div>
-    </div>
-    <div class="timeline-filters" id="timeline-filters"></div>
-    <ol class="timeline-list" id="timeline-list">
-      <li class="card-null" style="list-style:none">no activity yet</li>
-    </ol>
+    <div id="wcl-items"></div>
   </article>
 
   <!-- Zoo -->
@@ -1548,6 +1550,7 @@ html[data-theme="ember"]{
     <div class="kv-list">
       <div class="kv"><span>running</span><strong id="ov-ah-running">—</strong></div>
       <div class="kv"><span>remaining</span><strong id="ov-ah-remaining">idle</strong></div>
+      <div class="kv"><span>returns</span><strong id="ov-ah-return">idle</strong></div>
       <div class="kv"><span>captcha kind</span><strong id="ov-ah-captcha">—</strong></div>
       <div class="kv"><span>cycle</span><strong id="ov-ah-cycle">0</strong></div>
     </div>
@@ -1659,7 +1662,9 @@ const fmt = {
    §2  SVG SPARKLINE
    ═══════════════════════════════════════════════════════════════════════════ */
 function spark(el, data, opts){
-  if(!el || !Array.isArray(data) || data.length < 2) return;
+  if(!el) return;
+  if(!Array.isArray(data) || data.length === 0){ el.innerHTML = ''; return; }
+  if(data.length === 1) data = [data[0], data[0]];
   const { stroke='var(--accent)', fill=true, showDot=true,
           curved=true, height=36, maxPoints=200 } = opts || {};
   const stride = Math.max(1, Math.floor(data.length / maxPoints));
@@ -1757,15 +1762,18 @@ function renderAll(d){
   big.className = 'big-num' + (d.cash_balance == null ? ' null' : '');
   const hist = Array.isArray(d.cash_history) ? d.cash_history : [];
   if(hist.length) spark($('#spark-cash'), hist, {height:56});
-  if(hist.length >= 2){
-    const vals = hist.map(function(p){ return Number(p && p.balance) || 0; });
-    const delta = vals[vals.length - 1] - vals[0];
-    const chip = $('#cash-delta');
-    chip.hidden = false;
-    chip.textContent = (delta > 0 ? '+' : '') + fmt.num(delta);
-    chip.className = 'badge ' + (delta > 0 ? 'ok' : (delta < 0 ? 'err' : ''));
+  else $('#spark-cash').innerHTML = '<div class="card-null">no cash checks yet</div>';
+  if(hist.length >= 1){
+    const vals = hist.map(p => Number(p && p.balance) || 0);
     $('#cash-min').textContent = 'low ' + fmt.num(Math.min.apply(null, vals));
     $('#cash-max').textContent = 'high ' + fmt.num(Math.max.apply(null, vals));
+    if(hist.length >= 2){
+      const delta = vals[vals.length - 1] - vals[0];
+      const chip = $('#cash-delta');
+      chip.hidden = false;
+      chip.textContent = (delta > 0 ? '+' : '') + fmt.num(delta);
+      chip.className = 'badge ' + (delta > 0 ? 'ok' : (delta < 0 ? 'err' : ''));
+    }
   }
 
   // Engine
@@ -1785,7 +1793,6 @@ function renderAll(d){
   if(invKeys.length){
     const allItems = invKeys
       .map(k => [k, inv[k] || {}])
-      .sort((a,b) => ((b[1]&&b[1].quantity)||0) - ((a[1]&&a[1].quantity)||0))
       .filter(e => e[0] !== 'box' && e[0] !== 'crate');
     const items = allItems;
     invList.innerHTML = '<div class="inv-grid">' + items.map(e => invCellHtml(e[0], e[1])).join('') + '</div>';
@@ -1805,7 +1812,26 @@ function renderAll(d){
   const qc = d.quests_count || 0;
   $('#quest-count').textContent = '('+qc+')';
   const ql = $('#quest-list');
-  if(d.quests && d.quests.length){
+  if(Array.isArray(d.quest_rows) && d.quest_rows.length){
+    ql.innerHTML = d.quest_rows.map(row => {
+      const text = String(row.text || '');
+      const prog = Number(row.progress) || 0;
+      const targ = Number(row.target) || 0;
+      const pct = targ > 0 ? Math.min(100, Math.round(prog / targ * 100)) : (row.done ? 100 : 0);
+      const isDone = !!(row.done || pct >= 100);
+      const frac = targ > 0 ? (prog+' / '+targ) : (row.done ? 'done' : 'open');
+      let extra = '';
+      if(Array.isArray(row.rewards) && row.rewards.length){
+        extra += ' <span class="acct-sub">'+esc(row.rewards.map(r => '+'+fmt.num(r.amount)+' '+(r.icon || '')).join(' '))+'</span>';
+      }
+      if(row.completed) extra += ' <span class="acct-sub">completed</span>';
+      return '<div class="quest-item">'
+        + '<div class="quest-line"><span class="quest-text">'+esc(text)+extra+'</span>'
+        + '<span class="quest-frac">'+esc(frac)+'</span></div>'
+        + '<div class="quest-track"><div class="quest-fill'+(isDone ? ' done' : '')+'" style="width:'+pct+'%"></div></div>'
+        + '</div>';
+    }).join('');
+  } else if(d.quests && d.quests.length){
     ql.innerHTML = d.quests.map(q => {
       const text = String(q);
       const m = text.match(/\[(\d+)\s*\/\s*(\d+)\]/);
@@ -1902,8 +1928,9 @@ function renderAll(d){
   if(estEl){
     const est = d.gem_estimate;
     if(est && est.slots){
-      const maxHunts = Math.max(1, ...required.map(n => Number((est.slots[String(n)] || {}).hunts) || 0));
-      const estRows = required.map(n => {
+      const slotNums = (est.slot_numbers && est.slot_numbers.length ? est.slot_numbers : required);
+      const maxHunts = Math.max(1, ...slotNums.map(n => Number((est.slots[String(n)] || {}).hunts) || 0));
+      const estRows = slotNums.map(n => {
         const slot = est.slots[String(n)] || {};
         const art = gemArtFor('gem' + n);
         const mini = art && art.img
@@ -1915,7 +1942,7 @@ function renderAll(d){
           + mini
           + '<span class="gem-est-name">gem '+n+'</span>'
           + '<span class="gem-est-bar"><span class="'+(isLimit ? 'limit' : '')+'" style="width:'+pct+'%"></span></span>'
-          + '<span class="gem-est-val">~'+fmt.num(slot.hunts)+'</span></div>';
+          + '<span class="gem-est-val">~'+fmt.num(slot.hunts)+((slot.secs > 0) ? ' <span class="acct-sub">~'+fmt.wcl(Math.round(slot.secs))+'</span>' : '')+'</span></div>';
       }).join('');
       const starRow = '<div class="gem-est-row"><span class="inv-glyph" aria-hidden="true">'+ic('star')+'</span>'
         + '<span class="gem-est-name">star</span>'
@@ -1923,6 +1950,7 @@ function renderAll(d){
       estEl.hidden = false;
       estEl.innerHTML = '<div class="gem-estimate-line">estimated hunts <strong>~'
         + fmt.num(est.bottleneck_hunts) + '</strong>'
+        + ((est.bottleneck_secs > 0) ? ' <span class="acct-sub">avg ~'+fmt.wcl(Math.round(est.bottleneck_secs))+'</span>' : '')
         + (est.bottleneck_slot != null ? ' <span class="acct-sub">limited by gem ' + esc(est.bottleneck_slot) + '</span>' : '')
         + '</div>' + estRows + starRow;
     }else{
@@ -1967,9 +1995,24 @@ function renderAll(d){
   const cf = $('#wcl-crate-fill');
   cf.style.width = crPct+'%';
   cf.className = 'wcl-bar-fill'+(crPct>=100?' done':'');
+  const wiEl = $('#wcl-items');
+  if(wiEl){
+    wiEl.innerHTML = (Array.isArray(d.checklist_items) && d.checklist_items.length) ? d.checklist_items.map(it => {
+      const cur = Number(it.current) || 0;
+      const tot = it.total == null ? null : it.total;
+      const hasTot = tot > 0;
+      const pct = hasTot ? Math.min(100, Math.round(cur / tot * 100)) : 0;
+      const dn = !!it.done || pct >= 100;
+      let h = '<div class="wcl-bar-label">'+esc(String(it.label || ''));
+      h += hasTot ? ' <span class="wcl-nums">'+cur+' / '+tot+'</span></div><div class="wcl-bar"><div class="wcl-bar-fill'+(dn ? ' done' : '')+'" style="width:'+pct+'%"></div></div>' : '</div><div class="acct-sub">'+(it.done ? 'done' : 'open')+'</div>';
+      return h;
+    }).join('') : '';
+  }
   const wclState = $('#wcl-state');
   let wclSt = 'idle';
-  if (lbTotal > 0 && lbFound < lbTotal) wclSt = 'hunting loot';
+  if(Array.isArray(d.checklist_items) && d.checklist_items.length){
+    wclSt = d.checklist_items.every(it => it.done) ? 'done' : 'hunting';
+  } else if (lbTotal > 0 && lbFound < lbTotal) wclSt = 'hunting loot';
   else if (crTotal > 0 && crFound < crTotal) wclSt = 'hunting crates';
   else if (lbTotal > 0 || crTotal > 0) wclSt = 'done';
   wclState.textContent = wclSt;
@@ -1990,14 +2033,16 @@ function renderAll(d){
   $('#zoo-total').textContent = fmt.num(d.zoo_sold_total);
 
   // Autohunt
+  function ahReturnText(d){const n=Date.now()/1e3,f=(r,p)=>p+fmt.clock(r)+' (in '+fmt.wcl(Math.max(0,Math.ceil(r-n)))+')';if(d.autohunt_return_at)return f(d.autohunt_return_at,'back at ');if(d.autohunt_deadline)return f(d.autohunt_deadline,d.autohunt_running?'wakes at ':'next at ');return null;}
+  const ahRet = ahReturnText(d);
   const pill = $('#hunt-pill');
   const isRunning = d.autohunt_running;
   pill.textContent = isRunning ? 'running' : 'waiting';
   pill.className = 'status-pill ' + (isRunning ? 'running' : 'waiting');
   const nextEl = $('#hunt-next');
-  nextEl.textContent = (!isRunning && d.autohunt_remaining > 0)
+  nextEl.textContent = ahRet != null ? ahRet : ((!isRunning && d.autohunt_remaining > 0)
     ? 'next in '+fmt.wcl(Math.ceil(d.autohunt_remaining))
-    : (isRunning ? 'autohunt active' : 'idle');
+    : (isRunning ? 'autohunt active' : 'idle'));
 
   // Boss tickets
   const bt = d.boss_tickets || 0;
@@ -2015,9 +2060,11 @@ function renderAll(d){
   const ahRunning = $('#ov-ah-running');
   if(ahRunning) ahRunning.textContent = isRunning ? 'running' : 'waiting';
   const ahRem = $('#ov-ah-remaining');
-  if(ahRem) ahRem.textContent = (!isRunning && d.autohunt_remaining > 0)
+  if(ahRem) ahRem.textContent = ahRet != null ? ahRet : ((!isRunning && d.autohunt_remaining > 0)
     ? 'next in '+fmt.wcl(Math.ceil(d.autohunt_remaining))
-    : (isRunning ? 'active' : 'idle');
+    : (isRunning ? 'active' : 'idle'));
+  const ahReturn = $('#ov-ah-return');
+  if(ahReturn) ahReturn.textContent = ahRet != null ? ahRet : (isRunning ? 'active' : 'idle');
   const ahCap = $('#ov-ah-captcha');
   if(ahCap) ahCap.textContent = d.captcha_kind || '—';
   const ahCycle = $('#ov-ah-cycle');
