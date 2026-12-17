@@ -61,7 +61,7 @@ _BODY = """\
 <p class="settings-link-line col-12">Values for this page live in <a href="/config?section=Captcha">Settings &gt; Captcha</a>.</p>
 
 <div class="app">
-  <section class="card col-12">
+  <section class="card col-12" id="captcha-pending-card" hidden>
     <div class="card-head">
       <div>
         <div class="card-label">pending captcha</div>
@@ -110,6 +110,13 @@ _BODY = """\
           </div>
           <p class="form-note" id="cap-passthrough-note" hidden>Manual passthrough is off. Turn it on in Settings > Captcha.</p>
         </div>
+    </div>
+    <div id="topgg-pending" hidden>
+      <div class="kv-list">
+        <div class="kv"><span>Provider</span><strong id="topgg-provider">&mdash;</strong></div>
+        <div class="kv"><span>Detected</span><strong id="topgg-time">&mdash;</strong></div>
+      </div>
+      <p>The top.gg vote waits for a captcha. YesCaptcha autosolve runs when a key is set.</p>
     </div>
   </section>
 </div>
@@ -209,6 +216,7 @@ _SCRIPT = r"""
 const pill = document.getElementById('cap-pill');
 const updatedLine = document.getElementById('cap-updated');
 const statusEl = document.getElementById('cap-status');
+const card = document.getElementById('captcha-pending-card');
 const pendingGrid = document.getElementById('cap-pending-grid');
 const noteLine = document.getElementById('cap-note');
 const letterBlock = document.getElementById('cap-letter-block');
@@ -406,14 +414,21 @@ function render(data){
   const pending = (data && data.pending) || {};
   pendingData = pending;
   const detected = !!pending.detected;
+  const topggPending = !!((data && data.topgg_captcha_pending) || pending.topgg_captcha_pending);
+  const pendingAny = detected || topggPending;
   const kind = String(pending.kind || '');
   if(pill){
-    pill.textContent = detected ? (kind === 'hcaptcha' ? 'hCaptcha' : (kind || 'captcha')) : 'idle';
-    pill.className = 'status-pill ' + (detected ? 'waiting' : 'running');
+    pill.textContent = detected ? (kind === 'hcaptcha' ? 'hCaptcha' : (kind || 'captcha')) : (topggPending ? 'top.gg' : 'idle');
+    pill.className = 'status-pill ' + (pendingAny ? 'waiting' : 'running');
   }
-  statusEl.textContent = detected ? 'Captcha pending.' : 'No captcha is pending.';
+  statusEl.textContent = pendingAny ? 'Captcha pending.' : 'No captcha is pending.';
+  if(card) card.hidden = !pendingAny;
   if(pendingGrid) pendingGrid.hidden = !detected;
   if(resumeBtn) resumeBtn.hidden = !detected;
+  const topggBlock = document.getElementById('topgg-pending');
+  if(topggBlock) topggBlock.hidden = !topggPending;
+  setText(document.getElementById('topgg-provider'), topggPending ? String((data && data.topgg_captcha_provider) || pending.topgg_captcha_provider || '') : '');
+  setText(document.getElementById('topgg-time'), topggPending ? timeTextSec((data && data.topgg_captcha_detected_at) || pending.topgg_captcha_detected_at) : '');
   const solvers = (data && data.solvers) || {};
   const passthroughOff = solvers.passthrough_enabled === false;
   const detectedAgo = detected ? agoText(pending.detected_at) : '';
@@ -1029,6 +1044,10 @@ async def handle_state(request, dashboard=None) -> web.Response:
     solver_used = ""
     raw_image_url = ""
     hcaptcha_sitekey = ""
+    topgg_captcha_pending = False
+    topgg_captcha_provider = ""
+    topgg_captcha_detected_at = None
+    topgg_captcha_sitekey = ""
     balance_points = None
     solves_left = None
     balance_checked_at = None
@@ -1053,6 +1072,18 @@ async def handle_state(request, dashboard=None) -> web.Response:
         raw_image_url = str(_state_field(state, "captcha_image_url", "") or "")
         hcaptcha_sitekey = str(
             _state_field(state, "captcha_hcaptcha_sitekey", "") or ""
+        )
+        topgg_captcha_pending = bool(
+            _state_field(state, "topgg_captcha_pending", False)
+        )
+        topgg_captcha_provider = str(
+            _state_field(state, "topgg_captcha_provider", "") or ""
+        )
+        topgg_captcha_detected_at = _state_field(
+            state, "topgg_captcha_detected_at", None
+        )
+        topgg_captcha_sitekey = str(
+            _state_field(state, "topgg_captcha_sitekey", "") or ""
         )
         balance_points = _state_field(state, "captcha_balance", None)
         solves_left = _state_field(state, "captcha_solves_left", None)
@@ -1089,6 +1120,11 @@ async def handle_state(request, dashboard=None) -> web.Response:
         "ok": True,
         "account_name": account_name,
         "hours": hours,
+        "topgg_captcha_pending": topgg_captcha_pending,
+        "topgg_captcha_provider": topgg_captcha_provider,
+        "topgg_captcha_detected_at": topgg_captcha_detected_at,
+        "topgg_captcha_sitekey": topgg_captcha_sitekey,
+        "pending_any": bool(detected or topgg_captcha_pending),
         "pending": {
             "detected": detected,
             "kind": kind,

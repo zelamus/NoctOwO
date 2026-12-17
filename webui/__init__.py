@@ -119,9 +119,24 @@ def pages(admin_open: bool = False) -> list[Page]:
     return sorted(items, key=lambda page: (page.order, page.nav))
 
 
+def _captcha_is_pending() -> bool:
+    """Read the live captcha flags. Return False on a fault."""
+    try:
+        from core import shared_state
+
+        state = shared_state.get_state_sync()
+    except Exception:
+        return False
+    return bool(
+        getattr(state, "captcha_detected", False)
+        or getattr(state, "topgg_captcha_pending", False)
+    )
+
+
 def nav_html(current_slug: str = "", admin_open: bool = False) -> str:
     """Inner HTML for ``<nav id="nav">``."""
     current = (current_slug or "").strip("/") or "status"
+    captcha_pending = _captcha_is_pending()
     items = [page for page in pages(admin_open) if not page.nav_hidden]
     groups: dict[str, list[Page]] = {}
     for page in items:
@@ -133,7 +148,9 @@ def nav_html(current_slug: str = "", admin_open: bool = False) -> str:
     links.extend(
         _nav_link(f"/p/{page.slug}", page.nav, page.slug == current,
                   desc=page.desc or NAV_DESC.get(page.slug, ""),
-                  icon=NAV_ICON_BY_SLUG.get(page.slug, ""))
+                  icon=NAV_ICON_BY_SLUG.get(page.slug, ""),
+                  captcha=page.slug == "captcha",
+                  captcha_pending=captcha_pending)
         for page in groups.pop("top", [])
     )
     order = list(NAV_GROUP_ORDER)
@@ -143,7 +160,7 @@ def nav_html(current_slug: str = "", admin_open: bool = False) -> str:
     for name in order:
         members = groups.get(name)
         if members:
-            links.append(_nav_group(name, members, current))
+            links.append(_nav_group(name, members, current, captcha_pending))
     if admin_open:
         links.append(_nav_link("/config", "Settings", current == "config",
                                desc="Every bot setting, in one place",
@@ -158,17 +175,23 @@ def _icon(name: str) -> str:
 
 
 def _nav_link(href: str, label: str, active: bool, desc: str = "",
-              icon: str = "") -> str:
+              icon: str = "", captcha: bool = False,
+              captcha_pending: bool = False) -> str:
     cls = ' class="active"' if active else ""
     aria = ' aria-current="page"' if active else ""
     tip = f' title="{html.escape(desc)}"' if desc else ""
+    marker = ' data-captcha-nav="1"' if captcha else ""
+    hidden_style = (
+        ' style="display:none"' if captcha and not captcha_pending else ""
+    )
     return (
-        f'<a href="{html.escape(href)}"{cls}{aria}{tip}>'
+        f'<a href="{html.escape(href)}"{cls}{aria}{tip}{marker}{hidden_style}>'
         f'{_icon(icon)}{html.escape(label)}</a>'
     )
 
 
-def _nav_group(name: str, members: list[Page], current: str) -> str:
+def _nav_group(name: str, members: list[Page], current: str,
+               captcha_pending: bool = False) -> str:
     """One menu: a trigger button plus the page links."""
     active = any(page.slug == current for page in members)
     cls = "nav-trigger group-active" if active else "nav-trigger"
@@ -178,8 +201,15 @@ def _nav_group(name: str, members: list[Page], current: str) -> str:
         link_aria = ' aria-current="page"' if page.slug == current else ""
         desc = page.desc or NAV_DESC.get(page.slug, "")
         hint = f"<small>{html.escape(desc)}</small>" if desc else ""
+        marker = (
+            ' data-captcha-nav="1"' if page.slug == "captcha" else ""
+        )
+        hidden_style = (
+            ' style="display:none"'
+            if page.slug == "captcha" and not captcha_pending else ""
+        )
         entries.append(
-            f'<a href="/p/{html.escape(page.slug)}"{link_cls}{link_aria}>'
+            f'<a href="/p/{html.escape(page.slug)}"{link_cls}{link_aria}{marker}{hidden_style}>'
             f'{_icon(NAV_ICON_BY_SLUG.get(page.slug, ""))}'
             f'{html.escape(page.nav)}{hint}</a>'
         )

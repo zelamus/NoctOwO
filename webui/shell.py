@@ -186,6 +186,8 @@ window.pollEvery = function pollEvery(fn, ms){
     if(label && (label.textContent === 'online' || label.textContent === 'error')){
       label.textContent = 'live';
     }
+    var pendingCaptcha = !!(d.captcha_detected || d.topgg_captcha_pending);
+    document.querySelectorAll('[data-captcha-nav]').forEach(function(a){ a.style.display = pendingCaptcha ? '' : 'none'; });
   }
 
   async function tick(){
