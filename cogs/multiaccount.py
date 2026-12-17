@@ -139,8 +139,20 @@ def estimate_hunts(snap: dict | None) -> dict:
     snap = snap or {}
     required = required_gems_of(snap)
     active = set(gem_numbers_of(snap))
-    stocks = {n: _gem_stock(snap, n) for n in required}
-    best = {n: _best_rarity(stocks[n]) for n in required}
+    scanned: set[int] = set()
+    inv_scan = snap.get("inventory_summary") or {}
+    if isinstance(inv_scan, dict):
+        for key, entry in inv_scan.items():
+            if not isinstance(entry, dict):
+                continue
+            if _int(entry.get("quantity")) <= 0:
+                continue
+            match = re.fullmatch(r"[a-z]?gem([1-9])", str(key))
+            if match:
+                scanned.add(int(match.group(1)))
+    slot_numbers = sorted(set(required) | scanned)
+    stocks = {n: _gem_stock(snap, n) for n in slot_numbers}
+    best = {n: _best_rarity(stocks[n]) for n in slot_numbers}
 
     hunt_effect = 0
     if 1 in stocks and (1 in active or best.get(1)):
@@ -149,7 +161,7 @@ def estimate_hunts(snap: dict | None) -> dict:
     empowering_up = 4 in active or bool(stocks.get(4))
 
     slots: dict[str, dict] = {}
-    for number in required:
+    for number in slot_numbers:
         stock = stocks[number]
         top = best[number]
         if number == 1:
@@ -181,6 +193,15 @@ def estimate_hunts(snap: dict | None) -> dict:
         if bottleneck_hunts is None or value < bottleneck_hunts:
             bottleneck_hunts = value
             bottleneck_slot = number
+    cycle_value = _int(snap.get("cycle"))
+    started_value = _number(snap.get("started_at"))
+    if cycle_value > 0 and started_value > 0:
+        uptime_value = max(0.0, time.time() - started_value)
+        avg_hunt_secs = round(uptime_value / cycle_value, 2)
+    else:
+        avg_hunt_secs = 0.0
+    for slot in slots.values():
+        slot["secs"] = round(slot["hunts"] * avg_hunt_secs, 1)
     star_stock: dict[str, int] = {}
     inventory = snap.get("inventory_summary") or {}
     if isinstance(inventory, dict):
@@ -197,6 +218,9 @@ def estimate_hunts(snap: dict | None) -> dict:
         "animals_per_hunt": animals_per_hunt,
         "star_stock_qty": sum(star_stock.values()),
         "star_active": bool(snap.get("star_gem_active")),
+        "avg_hunt_secs": avg_hunt_secs,
+        "bottleneck_secs": round((bottleneck_hunts or 0) * avg_hunt_secs, 1),
+        "slot_numbers": slot_numbers,
     }
 
 
@@ -211,9 +235,12 @@ def _int(value: Any) -> int:
     return int(_number(value))
 
 
-def lean_from_snapshot(snap: dict | None, now: float | None = None) -> dict:
+def lean_from_snapshot(snap: dict | None, now: float | None = None, estimate: dict | None = None) -> dict:
     """Return the small live row that the combined view needs."""
     snap = snap or {}
+    if not isinstance(estimate, dict) or not estimate:
+        carried = snap.get("gem_estimate")
+        estimate = carried if isinstance(carried, dict) and carried else estimate_hunts(snap)
     stamp = time.time() if now is None else float(now)
     history = snap.get("cash_history") or []
     points = [
@@ -235,6 +262,11 @@ def lean_from_snapshot(snap: dict | None, now: float | None = None) -> dict:
     inventory = snap.get("inventory_summary") or {}
     if not isinstance(inventory, dict):
         inventory = {}
+    checklist_raw = snap.get("checklist_items")
+    quest_rows_raw = snap.get("quest_rows")
+    deadline_raw = snap.get("autohunt_deadline")
+    return_at_raw = snap.get("autohunt_return_at")
+    topgg_detected_raw = snap.get("topgg_captcha_detected_at")
     return {
         "cash_balance": snap.get("cash_balance"),
         "cycle": cycle,
@@ -245,6 +277,16 @@ def lean_from_snapshot(snap: dict | None, now: float | None = None) -> dict:
         "cash_per_hour": round(cash_per_hour, 2),
         "autohunt_running": bool(snap.get("autohunt_running")),
         "autohunt_remaining": _number(snap.get("autohunt_remaining")),
+        "autohunt_deadline": _number(deadline_raw) if deadline_raw is not None else None,
+        "autohunt_return_at": _number(return_at_raw) if return_at_raw is not None else None,
+        "channel_name": str(snap.get("channel_name") or ""),
+        "checklist_items": list(checklist_raw) if isinstance(checklist_raw, list) else [],
+        "quest_rows": list(quest_rows_raw) if isinstance(quest_rows_raw, list) else [],
+        "topgg_captcha_pending": bool(snap.get("topgg_captcha_pending")),
+        "topgg_captcha_provider": str(snap.get("topgg_captcha_provider") or ""),
+        "topgg_captcha_detected_at": _number(topgg_detected_raw) if topgg_detected_raw is not None else None,
+        "avg_hunt_secs": _number(estimate.get("avg_hunt_secs")),
+        "bottleneck_secs": _number(estimate.get("bottleneck_secs")),
         "loop_paused": bool(snap.get("loop_paused")),
         "lootboxes": _int(snap.get("lootboxes")),
         "crates": _int(snap.get("crates")),
@@ -259,7 +301,7 @@ def lean_from_snapshot(snap: dict | None, now: float | None = None) -> dict:
         "inventory_kinds": len(inventory),
         "inventory_summary": inventory,
         "gems": gem_slots(snap),
-        "gem_estimate": estimate_hunts(snap),
+        "gem_estimate": estimate,
         "discord_name": str(snap.get("discord_name") or ""),
         "discord_id": str(snap.get("discord_id") or ""),
         "avatar_url": str(snap.get("avatar_url") or ""),
@@ -303,9 +345,7 @@ def merged_inventory(rows: list[dict]) -> list[dict]:
             slot["quantity"] += _int(entry.get("quantity"))
             if not slot["img"] and isinstance(entry.get("img"), str):
                 slot["img"] = entry["img"]
-    items = [slot for slot in merged.values() if slot["quantity"] > 0]
-    items.sort(key=lambda slot: (-slot["quantity"], slot["name"]))
-    return items
+    return [slot for slot in merged.values() if slot["quantity"] > 0]
 
 
 def summarize(rows: list[dict]) -> dict:
